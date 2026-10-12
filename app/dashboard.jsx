@@ -99,8 +99,8 @@ export default function Dashboard() {
       <main className="page">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')}>閉じる</button></div>}
         {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
-          section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} /> :
-          section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} /> :
+          section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
+          section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
           section === 'new' || section === 'edit' ? <OrderForm key={order?.id || 'new'} order={section === 'edit' ? order : null} onCancel={() => router.push(order ? `/orders/${order.id}` : '/orders')} onSave={async (value) => {
             const newId = value.id || uid();
             const ok = await send({ type: order ? 'order.update' : 'order.create', orderId: order?.id, order: { ...value, id: newId } }, { notice: 'オーダーを保存しました' });
@@ -119,7 +119,7 @@ export default function Dashboard() {
         }} />}
         {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
         {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>総枚数を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。品目の枚数を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>総枚数を修正</button></div></div>}
-        {modal.type === 'delete' && <div><p className="eyebrow">オーダーの削除</p><h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2><p className="muted">オーダーを一覧から除外します。完了した作業の記録は保持されます。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId }, { notice: 'オーダーを削除しました' })) { setModal(null); router.push('/orders'); } }}>削除</button></div></div>}
+        {modal.type === 'delete' && <div><p className="eyebrow">オーダーの削除</p><h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2><p className="muted">オーダーを一覧から除外します。完了した作業の記録は保持されます。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>削除する</button></div></div>}
         {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
         {modal.type === 'applySet' && <div><p className="eyebrow">原価セットの適用</p><h2>このオーダーに適用しますか？</h2><p className="muted">選択したオーダーの原価行だけを更新します。他のオーダーは変更しません。</p><div className="compare-lines">{state.costSets.find((entry) => entry.id === modal.setId)?.lines.map((line) => <div key={line.id}><span>{line.name}</span><strong>{yen(line.amountYen)}</strong></div>)}</div><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button primary" onClick={async () => { if (await send({ type: 'costSet.apply', orderId: modal.orderId, setId: modal.setId }, { notice: '原価セットを適用しました' })) setModal(null); }}>このオーダーに適用</button></div></div>}
       </Modal>}
@@ -127,7 +127,7 @@ export default function Dashboard() {
   );
 }
 
-function Home({ state, orders, onNavigate, onWork }) {
+function Home({ state, orders, onNavigate, onWork, onDelete }) {
   const counts = { todo: 0, doing: 0, done: 0, soon: 0 };
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
   orders.forEach((order) => {
@@ -138,25 +138,25 @@ function Home({ state, orders, onNavigate, onWork }) {
   const recent = filterOrders(state, { sort: 'due-asc' }).slice(0, 5);
   return <><div className="hero"><div><p className="eyebrow">PRODUCTION OVERVIEW</p><h1>今日の制作を、<br/>見渡せる場所に。</h1><p>オーダー、進捗、作業時間をひとつの画面で。</p><button className="button primary large" onClick={() => onNavigate('/orders/new')}>＋ 新規オーダーを登録</button></div><div className="hero-graphic"><span>ORDER</span><b>{String(orders.length).padStart(2, '0')}</b><i>ACTIVE PRODUCTION</i></div></div>
     <div className="stats"><Stat value={orders.length} label="すべてのオーダー" /><Stat value={counts.todo} label="未着手" /><Stat value={counts.doing} label="制作中" /><Stat value={counts.done} label="完了" /><Stat value={counts.soon} label="納期7日以内" /></div>
-    <section className="panel"><div className="section-head"><div><p className="eyebrow">UPCOMING</p><h2>オーダーの状況</h2></div><button className="text-link" onClick={() => onNavigate('/orders')}>一覧を見る →</button></div>{recent.length ? <OrderTable orders={recent} state={state} onNavigate={onNavigate} onWork={onWork} compact /> : <Empty message="まだオーダーがありません。最初のオーダーを登録してください。" />}</section>
+    <section className="panel"><div className="section-head"><div><p className="eyebrow">UPCOMING</p><h2>オーダーの状況</h2></div><button className="text-link" onClick={() => onNavigate('/orders')}>一覧を見る →</button></div>{recent.length ? <OrderTable orders={recent} state={state} onNavigate={onNavigate} onWork={onWork} onDelete={onDelete} compact /> : <Empty message="まだオーダーがありません。最初のオーダーを登録してください。" />}</section>
     <div className="quick-links"><button onClick={() => onNavigate('/records')}>制作実績を見る <span>↗</span></button><button onClick={() => onNavigate('/cost-sets')}>原価セットを管理 <span>↗</span></button></div></>;
 }
 
 function Stat({ value, label }) { return <div className="stat"><strong>{value}</strong><span>{label}</span></div>; }
 function Empty({ message }) { return <p className="empty">{message}</p>; }
 
-function Orders({ state, onNavigate, onWork }) {
+function Orders({ state, onNavigate, onWork, onDelete }) {
   const [query, setQuery] = useState(''), [status, setStatus] = useState('all'), [sort, setSort] = useState('due-asc');
   const orders = useMemo(() => filterOrders(state, { query, status, sort }), [state, query, status, sort]);
   return <><PageHeading eyebrow="ORDERS" title="オーダー一覧" description="納期と進捗を確認し、必要な作業へすぐに進めます。" action={<button className="button primary" onClick={() => onNavigate('/orders/new')}>＋ 新規オーダー</button>} />
     <div className="filters"><input aria-label="顧客名・内容を検索" placeholder="顧客名・内容を検索" value={query} onChange={(event) => setQuery(event.target.value)} /><select aria-label="進捗で絞り込み" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">すべての進捗</option><option value="todo">未着手</option><option value="doing">制作中</option><option value="done">完了</option></select><select aria-label="並べ替え" value={sort} onChange={(event) => setSort(event.target.value)}><option value="due-asc">納期が近い順</option><option value="due-desc">納期が遠い順</option><option value="updated">更新が新しい順</option></select><span>{orders.length} 件</span></div>
-    <section className="panel">{orders.length ? <OrderTable orders={orders} state={state} onNavigate={onNavigate} onWork={onWork} /> : <Empty message="条件に合うオーダーがありません。" />}</section></>;
+    <section className="panel">{orders.length ? <OrderTable orders={orders} state={state} onNavigate={onNavigate} onWork={onWork} onDelete={onDelete} /> : <Empty message="条件に合うオーダーがありません。" />}</section></>;
 }
 
-function OrderTable({ orders, state, onNavigate, onWork, compact }) {
+function OrderTable({ orders, state, onNavigate, onWork, onDelete, compact }) {
   return <div className="table-scroll"><table className="data-table"><thead><tr><th>顧客名</th><th>内容</th><th>プリント方法</th><th>納期</th>{!compact && <th>引き渡し日</th>}<th>進捗</th><th>操作</th></tr></thead><tbody>{orders.map((order) => {
     const info = progress(totalQuantity(order.items), completedForOrder(state, order.id));
-    return <tr key={order.id}><td><button className="row-link" onClick={() => onNavigate(`/orders/${order.id}`)}>{order.customerName}</button></td><td>{order.content || '—'}</td><td>{order.printMethod || '—'}</td><td>{order.dueDate || '—'}</td>{!compact && <td>{order.handoffDate || '—'}</td>}<td><span className={`status ${info.state === '完了' ? 'done' : info.state === '制作中' ? 'doing' : ''}`}>{info.state}</span><small className="progress-count">{info.text}</small></td><td><div className="row-actions"><button onClick={() => onNavigate(`/orders/${order.id}`)}>詳細</button><button onClick={() => onWork(order.id)}>作業をする</button></div></td></tr>;
+    return <tr key={order.id}><td><button className="row-link" onClick={() => onNavigate(`/orders/${order.id}`)}>{order.customerName}</button></td><td>{order.content || '—'}</td><td>{order.printMethod || '—'}</td><td>{order.dueDate || '—'}</td>{!compact && <td>{order.handoffDate || '—'}</td>}<td><span className={`status ${info.state === '完了' ? 'done' : info.state === '制作中' ? 'doing' : ''}`}>{info.state}</span><small className="progress-count">{info.text}</small></td><td><div className="row-actions"><button onClick={() => onNavigate(`/orders/${order.id}`)}>詳細</button><button onClick={() => onWork(order.id)}>作業をする</button><button className="delete-action" aria-label={`${order.customerName}を削除`} onClick={() => onDelete(order.id)}>削除</button></div></td></tr>;
   })}</tbody></table></div>;
 }
 

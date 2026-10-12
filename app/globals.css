@@ -37,6 +37,8 @@
 .data-table td strong{color:#171717}
 .row-actions button{border-color:#bdbdbb;background:#fff;color:#171717}
 .row-actions button:hover{background:#ededeb}
+.row-actions .delete-action{color:#a23838;border-color:#d8b6b6}
+.row-actions .delete-action:hover{background:#fff0ee;border-color:#a23838}
 .status,.status.doing,.status.done{background:#ededeb;color:#333;border:1px solid #b9b9b9}
 .status.doing{background:#fff;border-style:dashed}
 .status.done{background:#252525;color:#fff;border-color:#252525}
