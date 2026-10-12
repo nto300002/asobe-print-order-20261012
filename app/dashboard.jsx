@@ -1,0 +1,251 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { financialRows, perSheetCostYen, profitYen, progress, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
+import { completedForOrder, filterOrders, sessionDuration } from '../lib/actions.mjs';
+
+const yen = (value) => {
+  const amount = Math.trunc(Number(value || 0));
+  return `${amount < 0 ? '-' : ''}¥${Math.abs(amount).toLocaleString('ja-JP')}`;
+};
+const uid = () => crypto.randomUUID();
+const blankItem = () => ({ id: uid(), modelNumber: '', colorName: '', colorCode: '', size: '', quantity: 1, inkColor: '', printColorCount: 1, material: '', saleYen: 0 });
+const blankCost = () => ({ id: uid(), itemId: '', material: '', name: '', amountYen: 0 });
+const prettyTime = (ms) => {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+};
+const asDate = (value) => value ? new Date(value).toLocaleDateString('ja-JP') : '—';
+
+export default function Dashboard() {
+  const path = usePathname() || '/';
+  const router = useRouter();
+  const [snapshot, setSnapshot] = useState(null);
+  const [modal, setModal] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [clock, setClock] = useState(Date.now());
+  const [loading, setLoading] = useState(true);
+
+  async function reload() {
+    try {
+      const response = await fetch('/api/state', { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || '読み込みに失敗しました');
+      setSnapshot(body);
+      setLoading(false);
+    } catch (error) {
+      setNotice(error.message);
+      setLoading(false);
+    }
+  }
+  useEffect(() => { reload(); }, []);
+  useEffect(() => {
+    const tick = setInterval(() => setClock(Date.now()), 1000);
+    const onFocus = () => reload();
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(tick); window.removeEventListener('focus', onFocus); };
+  }, []);
+
+  async function send(action, options = {}) {
+    if (!snapshot) return false;
+    try {
+      const response = await fetch('/api/state', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: snapshot.revision, action }),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        if (body.code === 'CONFLICT') {
+          setSnapshot({ revision: body.revision, state: body.state });
+          setNotice(body.error);
+        } else if (body.error?.includes('総枚数を超えています')) {
+          setModal({ type: 'overflow', orderId: action.orderId || snapshot.state.sessions.find((s) => s.id === action.sessionId)?.orderId });
+        } else setNotice(body.error || '保存に失敗しました');
+        return false;
+      }
+      setSnapshot(body);
+      if (options.notice) setNotice(options.notice);
+      return true;
+    } catch {
+      setNotice('通信に失敗しました。もう一度お試しください');
+      return false;
+    }
+  }
+
+  const state = snapshot?.state;
+  const openOrders = state?.orders.filter((order) => !order.deletedAt) || [];
+  const active = state?.sessions.filter((session) => session.status !== 'completed') || [];
+  const idMatch = path.match(/^\/orders\/([^/]+)(?:\/(edit))?$/);
+  const order = idMatch && idMatch[1] !== 'new' ? state?.orders.find((entry) => entry.id === idMatch[1] && !entry.deletedAt) : null;
+  const section = path === '/' ? 'home' : path === '/orders' ? 'orders' : path === '/orders/new' ? 'new' : path === '/records' ? 'records' : path === '/cost-sets' ? 'sets' : idMatch?.[2] ? 'edit' : idMatch ? 'detail' : 'home';
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <button className="brand" onClick={() => router.push('/')}><span className="brand-icon">P</span><span>PRINT <small>ORDER DESK</small></span></button>
+        <nav aria-label="メインナビゲーション">
+          {[['/', 'ホーム'], ['/orders', 'オーダー'], ['/records', '制作実績'], ['/cost-sets', '原価セット']].map(([href, label]) =>
+            <button key={href} className={path === href ? 'nav-link active' : 'nav-link'} onClick={() => router.push(href)}>{label}</button>)}
+        </nav>
+        <button className="button primary new-top" onClick={() => router.push('/orders/new')}>＋ 新規オーダー</button>
+      </header>
+      {active.length > 0 && <div className="active-bar"><strong>進行中の作業</strong>{active.map((session) => {
+        const linked = state.orders.find((entry) => entry.id === session.orderId);
+        return <button key={session.id} className="timer-chip" onClick={() => setModal({ type: 'work', sessionId: session.id })}>
+          <span className={session.status === 'running' ? 'live-dot' : 'pause-dot'} />{linked?.customerName || '削除済みオーダー'} <b>{prettyTime(sessionDuration(session, clock))}</b><small>{session.status === 'paused' ? '停止中' : '作業中'}</small>
+        </button>;
+      })}</div>}
+      <main className="page">
+        {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')}>閉じる</button></div>}
+        {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
+          section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} /> :
+          section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} /> :
+          section === 'new' || section === 'edit' ? <OrderForm key={order?.id || 'new'} order={section === 'edit' ? order : null} onCancel={() => router.push(order ? `/orders/${order.id}` : '/orders')} onSave={async (value) => {
+            const newId = value.id || uid();
+            const ok = await send({ type: order ? 'order.update' : 'order.create', orderId: order?.id, order: { ...value, id: newId } }, { notice: 'オーダーを保存しました' });
+            if (ok) router.push(`/orders/${newId}`);
+          }} /> :
+          section === 'detail' && order ? <Detail key={order.id} order={order} state={state} onNavigate={router.push} onSend={send} onModal={setModal} /> :
+          section === 'records' ? <Records state={state} onSend={send} onModal={setModal} /> :
+          section === 'sets' ? <CostSets state={state} onSend={send} /> :
+          <div className="empty">オーダーが見つかりません。<button className="button" onClick={() => router.push('/orders')}>一覧へ戻る</button></div>}
+      </main>
+      <footer>PRINT ORDER DESK <span>制作の流れを、ひとつの場所に。</span></footer>
+      {modal && state && <Modal onClose={() => setModal(null)}>
+        {modal.type === 'start' && <StartWork order={state.orders.find((entry) => entry.id === modal.orderId)} activeCount={active.length} onClose={() => setModal(null)} onStart={async (people) => {
+          const ok = await send({ type: 'session.start', id: uid(), orderId: modal.orderId, people });
+          if (ok) setModal(null);
+        }} />}
+        {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
+        {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>総枚数を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。品目の枚数を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>総枚数を修正</button></div></div>}
+        {modal.type === 'delete' && <div><p className="eyebrow">オーダーの削除</p><h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2><p className="muted">オーダーを一覧から除外します。完了した作業の記録は保持されます。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId }, { notice: 'オーダーを削除しました' })) { setModal(null); router.push('/orders'); } }}>削除</button></div></div>}
+        {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
+        {modal.type === 'applySet' && <div><p className="eyebrow">原価セットの適用</p><h2>このオーダーに適用しますか？</h2><p className="muted">選択したオーダーの原価行だけを更新します。他のオーダーは変更しません。</p><div className="compare-lines">{state.costSets.find((entry) => entry.id === modal.setId)?.lines.map((line) => <div key={line.id}><span>{line.name}</span><strong>{yen(line.amountYen)}</strong></div>)}</div><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button primary" onClick={async () => { if (await send({ type: 'costSet.apply', orderId: modal.orderId, setId: modal.setId }, { notice: '原価セットを適用しました' })) setModal(null); }}>このオーダーに適用</button></div></div>}
+      </Modal>}
+    </div>
+  );
+}
+
+function Home({ state, orders, onNavigate, onWork }) {
+  const counts = { todo: 0, doing: 0, done: 0 };
+  orders.forEach((order) => {
+    const total = totalQuantity(order.items), done = completedForOrder(state, order.id);
+    counts[done === 0 ? 'todo' : done === total ? 'done' : 'doing']++;
+  });
+  const recent = filterOrders(state, { sort: 'due-asc' }).slice(0, 5);
+  return <><div className="hero"><div><p className="eyebrow">PRODUCTION OVERVIEW</p><h1>今日の制作を、<br/>見渡せる場所に。</h1><p>オーダー、進捗、作業時間をひとつの画面で。</p><button className="button primary large" onClick={() => onNavigate('/orders/new')}>＋ 新規オーダーを登録</button></div><div className="hero-graphic"><span>ORDER</span><b>{String(orders.length).padStart(2, '0')}</b><i>ACTIVE PRODUCTION</i></div></div>
+    <div className="stats"><Stat value={orders.length} label="すべてのオーダー" /><Stat value={counts.todo} label="未着手" /><Stat value={counts.doing} label="制作中" /><Stat value={counts.done} label="完了" /></div>
+    <section className="panel"><div className="section-head"><div><p className="eyebrow">UPCOMING</p><h2>オーダーの状況</h2></div><button className="text-link" onClick={() => onNavigate('/orders')}>一覧を見る →</button></div>{recent.length ? <OrderTable orders={recent} state={state} onNavigate={onNavigate} onWork={onWork} compact /> : <Empty message="まだオーダーがありません。最初のオーダーを登録してください。" />}</section>
+    <div className="quick-links"><button onClick={() => onNavigate('/records')}>制作実績を見る <span>↗</span></button><button onClick={() => onNavigate('/cost-sets')}>原価セットを管理 <span>↗</span></button></div></>;
+}
+
+function Stat({ value, label }) { return <div className="stat"><strong>{value}</strong><span>{label}</span></div>; }
+function Empty({ message }) { return <p className="empty">{message}</p>; }
+
+function Orders({ state, onNavigate, onWork }) {
+  const [query, setQuery] = useState(''), [status, setStatus] = useState('all'), [sort, setSort] = useState('due-asc');
+  const orders = useMemo(() => filterOrders(state, { query, status, sort }), [state, query, status, sort]);
+  return <><PageHeading eyebrow="ORDERS" title="オーダー一覧" description="納期と進捗を確認し、必要な作業へすぐに進めます。" action={<button className="button primary" onClick={() => onNavigate('/orders/new')}>＋ 新規オーダー</button>} />
+    <div className="filters"><input aria-label="顧客名・内容を検索" placeholder="顧客名・内容を検索" value={query} onChange={(event) => setQuery(event.target.value)} /><select aria-label="進捗で絞り込み" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">すべての進捗</option><option value="todo">未着手</option><option value="doing">制作中</option><option value="done">完了</option></select><select aria-label="並べ替え" value={sort} onChange={(event) => setSort(event.target.value)}><option value="due-asc">納期が近い順</option><option value="due-desc">納期が遠い順</option><option value="updated">更新が新しい順</option></select><span>{orders.length} 件</span></div>
+    <section className="panel">{orders.length ? <OrderTable orders={orders} state={state} onNavigate={onNavigate} onWork={onWork} /> : <Empty message="条件に合うオーダーがありません。" />}</section></>;
+}
+
+function OrderTable({ orders, state, onNavigate, onWork, compact }) {
+  return <div className="table-scroll"><table className="data-table"><thead><tr><th>顧客名</th><th>内容</th><th>プリント方法</th><th>納期</th>{!compact && <th>引き渡し日</th>}<th>進捗</th><th>操作</th></tr></thead><tbody>{orders.map((order) => {
+    const info = progress(totalQuantity(order.items), completedForOrder(state, order.id));
+    return <tr key={order.id}><td><button className="row-link" onClick={() => onNavigate(`/orders/${order.id}`)}>{order.customerName}</button></td><td>{order.content || '—'}</td><td>{order.printMethod || '—'}</td><td>{order.dueDate || '—'}</td>{!compact && <td>{order.handoffDate || '—'}</td>}<td><span className={`status ${info.state === '完了' ? 'done' : info.state === '制作中' ? 'doing' : ''}`}>{info.state}</span><small className="progress-count">{info.text}</small></td><td><div className="row-actions"><button onClick={() => onNavigate(`/orders/${order.id}`)}>詳細</button><button onClick={() => onWork(order.id)}>作業をする</button></div></td></tr>;
+  })}</tbody></table></div>;
+}
+
+function PageHeading({ eyebrow, title, description, action }) { return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>; }
+
+function OrderForm({ order, onCancel, onSave }) {
+  const [form, setForm] = useState(() => order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', items: [blankItem()], costLines: [] });
+  const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const setItem = (index, key, value) => setForm((current) => ({ ...current, items: current.items.map((item, i) => i === index ? { ...item, [key]: value } : item) }));
+  const save = (event) => { event.preventDefault(); onSave(form); };
+  return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="基本情報と品目を入力してください。" />
+    <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label="内容"><input value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label="プリント方法"><input value={form.printMethod} onChange={(e) => setField('printMethod', e.target.value)} /></Field><Field label="納期"><input type="date" value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label="引き渡し日"><input type="date" value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
+    <section className="panel form-panel"><div className="section-head"><h2>品目</h2><button type="button" className="button" onClick={() => setField('items', [...form.items, blankItem()])}>＋ 品目を追加</button></div>{form.items.map((item, index) => <div className="item-card" key={item.id}><div className="item-title"><strong>品目 {index + 1}</strong>{form.items.length > 1 && <button type="button" onClick={() => setField('items', form.items.filter((_, i) => i !== index))}>削除</button>}</div><div className="form-grid"><Field label="型番"><input value={item.modelNumber || ''} onChange={(e) => setItem(index, 'modelNumber', e.target.value)} /></Field><Field label="カラー名"><input value={item.colorName || ''} onChange={(e) => setItem(index, 'colorName', e.target.value)} /></Field><Field label="カラー型番"><input value={item.colorCode || ''} onChange={(e) => setItem(index, 'colorCode', e.target.value)} /></Field><Field label="サイズ"><input value={item.size || ''} onChange={(e) => setItem(index, 'size', e.target.value)} /></Field><Field label="枚数 *"><input type="number" min="0" required value={item.quantity} onChange={(e) => setItem(index, 'quantity', e.target.value)} /></Field><Field label="インクカラー"><input value={item.inkColor || ''} onChange={(e) => setItem(index, 'inkColor', e.target.value)} /></Field><Field label="プリント色数"><input type="number" min="1" value={item.printColorCount || 1} onChange={(e) => setItem(index, 'printColorCount', e.target.value)} /></Field><Field label="素材区分"><input value={item.material || ''} onChange={(e) => setItem(index, 'material', e.target.value)} /></Field><Field label="売値・税抜（品目合計・円）"><input type="number" min="0" value={item.saleYen || 0} onChange={(e) => setItem(index, 'saleYen', e.target.value)} /></Field></div></div>)}<div className="form-total">総枚数 <strong>{form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)} 枚</strong></div></section>
+    <div className="form-actions"><button type="button" className="button" onClick={onCancel}>キャンセル</button><button className="button primary" type="submit">保存する</button></div></form></>;
+}
+function Field({ label, children }) { return <label className="field"><span>{label}</span>{children}</label>; }
+
+function Detail({ order, state, onNavigate, onSend, onModal }) {
+  const [costLines, setCostLines] = useState(() => structuredClone(order.costLines || []));
+  const [doneValue, setDoneValue] = useState(() => completedForOrder(state, order.id));
+  useEffect(() => { setCostLines(structuredClone(order.costLines || [])); setDoneValue(completedForOrder(state, order.id)); }, [order.updatedAt, state.sessions.length]);
+  const total = totalQuantity(order.items);
+  const done = completedForOrder(state, order.id);
+  const info = progress(total, done);
+  const saleTotal = order.items.reduce((sum, item) => sum + Number(item.saleYen || 0), 0);
+  const costTotal = (order.costLines || []).reduce((sum, line) => sum + Number(line.amountYen || 0), 0);
+  const rows = financialRows(order.items, order.costLines || []);
+  const group = new Map();
+  rows.forEach((row) => group.set(row.material, (group.get(row.material) || 0) + row.profitYen));
+  const recentSessions = state.sessions.filter((session) => session.orderId === order.id && session.status === 'completed').slice(-3).reverse();
+  return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
+    <PageHeading eyebrow={`ORDER  /  ${order.id.slice(0, 8).toUpperCase()}`} title={order.customerName} description={order.content || 'プリントオーダー'} action={<div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>編集</button><button className="button primary" onClick={() => onModal({ type: 'start', orderId: order.id })}>＋ 作業をする</button></div>} />
+    <div className="detail-stats"><div><span>納期</span><strong>{order.dueDate || '未設定'}</strong></div><div><span>引き渡し日</span><strong>{order.handoffDate || '未設定'}</strong></div><div><span>進捗</span><strong>{info.text}</strong><small>{info.state}</small></div></div>
+    <div className="detail-layout"><div className="detail-main">
+      <section className="panel"><div className="section-head"><div><p className="eyebrow">ITEMS</p><h2>品目と売値</h2></div><span className="subtle">{order.items.length} 品目 / {total} 枚</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>型番・素材</th><th>カラー</th><th>サイズ</th><th>枚数</th><th>インク / 色数</th><th>売値</th></tr></thead><tbody>{order.items.map((item) => <tr key={item.id}><td><strong>{item.modelNumber || '—'}</strong><small className="cell-sub">{item.material || '素材未設定'}</small></td><td>{item.colorName || '—'}<small className="cell-sub">{item.colorCode || ''}</small></td><td>{item.size || '—'}</td><td>{item.quantity} 枚</td><td>{item.inkColor || '—'} / {item.printColorCount || 1} 色</td><td>{yen(item.saleYen)}</td></tr>)}</tbody></table></div></section>
+      <section className="panel"><div className="section-head"><div><p className="eyebrow">COSTS</p><h2>仕入れ原価</h2></div><div className="heading-actions"><select aria-label="原価セットを選択" defaultValue="" onChange={(e) => { if (e.target.value) onModal({ type: 'applySet', orderId: order.id, setId: e.target.value }); e.target.value = ''; }}><option value="">セットを選ぶ</option>{state.costSets.map((set) => <option key={set.id} value={set.id}>{set.name}</option>)}</select><button className="button" onClick={() => setCostLines([...costLines, blankCost()])}>＋ 行を追加</button></div></div>
+        <div className="cost-editor"><div className="cost-head"><span>素材・品目</span><span>名目</span><span>金額（税抜）</span><span></span></div>{costLines.map((line, index) => <div className="cost-row" key={line.id}><select aria-label="品目" value={line.itemId || ''} onChange={(e) => setCostLines(costLines.map((entry, i) => i === index ? { ...entry, itemId: e.target.value, material: order.items.find((item) => item.id === e.target.value)?.material || '' } : entry))}><option value="">共通原価</option>{order.items.map((item) => <option value={item.id} key={item.id}>{item.modelNumber || item.material || '品目'}</option>)}</select><input aria-label="原価の名目" placeholder="例: 版代" value={line.name || ''} onChange={(e) => setCostLines(costLines.map((entry, i) => i === index ? { ...entry, name: e.target.value } : entry))} /><input aria-label="原価の金額" type="number" min="0" value={line.amountYen ?? 0} onChange={(e) => setCostLines(costLines.map((entry, i) => i === index ? { ...entry, amountYen: e.target.value } : entry))} /><button aria-label="原価行を削除" onClick={() => setCostLines(costLines.filter((_, i) => i !== index))}>×</button></div>)}{costLines.length === 0 && <p className="muted">原価行はまだありません。</p>}</div>
+        <div className="cost-footer"><span>仕入れ原価の合計: <b>{yen(costLines.reduce((sum, line) => sum + Number(line.amountYen || 0), 0))}</b></span><button className="button primary" onClick={() => onSend({ type: 'order.update', orderId: order.id, order: { ...order, costLines } }, { notice: '原価を保存しました' })}>原価を保存</button></div></section>
+      <section className="panel"><div className="section-head"><div><p className="eyebrow">PROFIT SHEET</p><h2>品目・素材別の利益</h2></div><span className="subtle">売値 − 仕入れ原価</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>品目・名目</th><th>素材区分</th><th>売値（税抜）</th><th>仕入れ原価</th><th>利益</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.label}</strong></td><td>{row.material}</td><td>{yen(row.saleYen)}</td><td>{yen(row.costYen)}</td><td><strong>{yen(row.profitYen)}</strong></td></tr>)}</tbody><tfoot><tr><th colSpan="2">合計</th><th>{yen(saleTotal)}</th><th>{yen(costTotal)}</th><th>{yen(profitYen(saleTotal, costTotal))}</th></tr></tfoot></table></div></section>
+      <section className="panel"><div className="section-head"><div><p className="eyebrow">PERFORMANCE</p><h2>このオーダーの制作実績</h2></div><button className="text-link" onClick={() => onNavigate(`/records?order=${order.id}`)}>すべて見る →</button></div>{recentSessions.length ? <div className="mini-records">{recentSessions.map((session) => <div key={session.id}><span>{asDate(session.completedAt)}</span><b>{session.completedQuantity} 枚</b><span>{(sessionDuration(session) / 3_600_000).toFixed(1)} h</span></div>)}</div> : <Empty message="制作実績はまだありません。" />}</section>
+    </div><aside className="detail-aside"><section className="panel summary-panel"><p className="eyebrow">PROFIT SUMMARY</p><h2>金額のまとめ</h2><div className="summary-row"><span>売値 合計</span><b>{yen(saleTotal)}</b></div><div className="summary-row"><span>仕入れ原価</span><b>{yen(costTotal)}</b></div><div className="summary-row total"><span>全体利益</span><b>{yen(profitYen(saleTotal, costTotal))}</b></div><div className="summary-row"><span>1枚あたり原価</span><b>{yen(perSheetCostYen(costTotal, total))}</b></div><p className="summary-note">素材別の利益</p>{[...group].map(([name, amount]) => <div className="summary-row" key={name}><span>{name}</span><b>{yen(amount)}</b></div>)}</section>
+      <section className="panel aside-panel"><p className="eyebrow">PROGRESS</p><h2>進捗を修正</h2><p className="muted">作業記録を残したまま、表示する完了枚数を調整します。</p><div className="inline-input"><input type="number" min="0" max={total} value={doneValue} onChange={(e) => setDoneValue(e.target.value)} /><span>/ {total} 枚</span></div><button className="button full" onClick={() => onSend({ type: 'order.progress', orderId: order.id, completed: doneValue }, { notice: '進捗を更新しました' })}>進捗を保存</button></section>
+      <button className="delete-link" onClick={() => onModal({ type: 'delete', orderId: order.id })}>このオーダーを削除</button></aside></div></>;
+}
+
+function Records({ state, onModal }) {
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const [selected, setSelected] = useState(params.get('order') || '');
+  const orders = state.orders.filter((order) => !order.deletedAt);
+  const sessions = state.sessions.filter((session) => session.status === 'completed' && (!selected || session.orderId === selected)).sort((a, b) => b.completedAt - a.completedAt);
+  const sumSheets = sessions.reduce((sum, session) => sum + session.completedQuantity, 0);
+  const sumMs = sessions.reduce((sum, session) => sum + sessionDuration(session), 0);
+  return <><PageHeading eyebrow="WORK LOG" title="制作実績" description="オーダーごとの作業を確認し、必要に応じて記録を修正します。" />
+    <div className="filters"><select aria-label="オーダーで絞り込み" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">すべてのオーダー</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.customerName} · {order.content}</option>)}</select><span>{sessions.length} 件の記録</span></div>
+    <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div><div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div><div><small>1時間あたり</small><b>{sheetsPerHour(sumSheets, sumMs) ?? '—'} 枚</b></div></div>
+    <section className="panel"><div className="table-scroll"><table className="data-table"><thead><tr><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>人数</th><th>職員補助</th><th>1時間あたり枚数</th><th>メモ</th><th></th></tr></thead><tbody>{sessions.map((session) => {
+      const order = state.orders.find((entry) => entry.id === session.orderId);
+      const ms = sessionDuration(session);
+      return <tr key={session.id}><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people}</td><td>{session.staffHelp ? 'あり' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td>{session.memo || '—'}</td><td><button className="text-link" onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button></td></tr>;
+    })}</tbody></table>{sessions.length === 0 && <Empty message="制作実績はまだありません。" />}</div></section></>;
+}
+
+function CostSets({ state, onSend }) {
+  const [draft, setDraft] = useState(null);
+  const start = (set) => setDraft(set ? structuredClone(set) : { id: uid(), name: '', lines: [{ id: uid(), name: '', amountYen: 0 }] });
+  return <><PageHeading eyebrow="COST TEMPLATES" title="原価セット" description="版・インクなど、よく使う原価の組み合わせを登録します。" action={<button className="button primary" onClick={() => start(null)}>＋ セットを追加</button>} />
+    <div className="set-grid">{state.costSets.map((set) => <div className="panel set-card" key={set.id}><div className="section-head"><h2>{set.name}</h2><button className="text-link" onClick={() => start(set)}>編集</button></div>{set.lines.map((line) => <div className="summary-row" key={line.id}><span>{line.name}</span><b>{yen(line.amountYen)}</b></div>)}<div className="summary-row total"><span>合計</span><b>{yen(set.lines.reduce((sum, line) => sum + Number(line.amountYen), 0))}</b></div></div>)}{state.costSets.length === 0 && <Empty message="原価セットはまだありません。" />}</div>
+    {draft && <Modal onClose={() => setDraft(null)}><p className="eyebrow">COST TEMPLATE</p><h2>原価セットを編集</h2><Field label="セット名"><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例: 標準シルク" /></Field><div className="set-lines"><div className="cost-head"><span>名目</span><span>金額（円）</span></div>{draft.lines.map((line, index) => <div className="set-line" key={line.id}><input aria-label="名目" value={line.name} onChange={(e) => setDraft({ ...draft, lines: draft.lines.map((item, i) => i === index ? { ...item, name: e.target.value } : item) })} /><input aria-label="金額" type="number" min="0" value={line.amountYen} onChange={(e) => setDraft({ ...draft, lines: draft.lines.map((item, i) => i === index ? { ...item, amountYen: e.target.value } : item) })} /><button aria-label="行を削除" onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, i) => i !== index) })}>×</button></div>)}<button className="button" onClick={() => setDraft({ ...draft, lines: [...draft.lines, { id: uid(), name: '', amountYen: 0 }] })}>＋ 行を追加</button></div><p className="muted">変更は既存オーダーへ自動反映されません。オーダー詳細から個別に適用できます。</p><div className="modal-actions"><button className="button" onClick={() => setDraft(null)}>キャンセル</button><button className="button primary" onClick={async () => { if (await onSend({ type: 'costSet.save', set: draft }, { notice: '原価セットを保存しました' })) setDraft(null); }}>保存する</button></div></Modal>}</>;
+}
+
+function Modal({ children, onClose }) {
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true"><button className="modal-close" aria-label="閉じる" onClick={onClose}>×</button>{children}</div></div>;
+}
+function StartWork({ order, activeCount, onClose, onStart }) {
+  const [people, setPeople] = useState(1);
+  return <><p className="eyebrow">START WORK</p><h2>作業を開始</h2><p className="muted">対象: <strong>{order?.customerName || 'オーダー'}</strong> · {order?.content}</p><Field label="作業人数 *"><input type="number" min="1" value={people} onChange={(e) => setPeople(e.target.value)} /></Field><p className="muted">同時作業 {activeCount} / 3 件</p>{activeCount >= 3 && <p className="error-text">同時に開始できる作業は最大3件です。</p>}<div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={activeCount >= 3 || Number(people) < 1} onClick={() => onStart(people)}>開始</button></div></>;
+}
+function WorkDetail({ session, order, clock, onSend, onClose }) {
+  const [count, setCount] = useState('');
+  const [staffHelp, setStaffHelp] = useState(false);
+  const [memo, setMemo] = useState('');
+  if (!session) return null;
+  const ms = sessionDuration(session, clock);
+  return <><p className="eyebrow">ACTIVE SESSION</p><h2>{order?.customerName || '作業詳細'}</h2><div className="work-clock">{prettyTime(ms)}<small>{session.status === 'paused' ? '停止中' : '作業中'}</small></div><div className="work-control"><button className="button" onClick={() => onSend({ type: session.status === 'running' ? 'session.pause' : 'session.resume', sessionId: session.id })}>{session.status === 'running' ? '⏸ 一時停止' : '▶ 再開'}</button><span>作業人数 {session.people} 人</span></div><Field label="完了枚数 *"><input type="number" min="0" placeholder="0も入力できます" value={count} onChange={(e) => setCount(e.target.value)} /></Field><label className="checkbox"><input type="checkbox" checked={staffHelp} onChange={(e) => setStaffHelp(e.target.checked)} /> 職員補助あり</label><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button><button className="button primary" disabled={count === ''} onClick={async () => { if (await onSend({ type: 'session.complete', sessionId: session.id, completedQuantity: count, staffHelp, memo }, { notice: '作業記録が完了しました' })) onClose(); }}>作業を完了</button></div></>;
+}
+function RecordEditor({ session, onClose, onSave }) {
+  const [count, setCount] = useState(session?.completedQuantity ?? 0);
+  const [hours, setHours] = useState(session ? (sessionDuration(session) / 3_600_000).toFixed(1) : 0);
+  const [people, setPeople] = useState(session?.people ?? 1);
+  const [staffHelp, setStaffHelp] = useState(session?.staffHelp ?? false);
+  const [memo, setMemo] = useState(session?.memo ?? '');
+  if (!session) return null;
+  return <><p className="eyebrow">EDIT WORK LOG</p><h2>制作実績を修正</h2><div className="form-grid"><Field label="印刷枚数"><input type="number" min="0" value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="作業時間（h）"><input type="number" min="0" step="0.1" value={hours} onChange={(e) => setHours(e.target.value)} /></Field><Field label="人数"><input type="number" min="1" value={people} onChange={(e) => setPeople(e.target.value)} /></Field></div><label className="checkbox"><input type="checkbox" checked={staffHelp} onChange={(e) => setStaffHelp(e.target.checked)} /> 職員補助あり</label><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" onClick={() => onSave({ completedQuantity: count, durationOverrideMs: Number(hours) * 3_600_000, people, staffHelp, memo })}>修正を保存</button></div></>;
+}
