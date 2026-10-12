@@ -7,3 +7,63 @@
 @media(max-width:480px){.form-grid{grid-template-columns:1fr}.filters select{width:100%}.cost-head{display:none}.cost-row{grid-template-columns:1fr 1fr 28px}.cost-row input:nth-of-type(2){grid-column:1/3}.record-summary{grid-template-columns:1fr 1fr}.record-summary>div:last-child{grid-column:1/-1}.hero h1{font-size:29px}}
 .data-table tfoot th{background:#eaf4eb;border-top:1px solid #d6e8d9;color:#1a654a;padding:14px 13px;font-size:12px}.stats{grid-template-columns:repeat(5,1fr)}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}.stats .stat:last-child{grid-column:1/-1}}
+
+/* Whiteboard palette: white surfaces, ink-dark type, and pencil-gray rules. */
+:root{color:#171717;background:#f5f5f3}
+.topbar{background:#fff;border-bottom:2px solid #181818}
+.brand,.brand small{color:#171717}
+.brand small{color:#707070}
+.brand-icon{background:#171717;color:#fff;border-radius:7px;box-shadow:3px 3px 0 #bdbdbd}
+.nav-link{color:#666}
+.nav-link:hover,.nav-link.active{background:#ededeb;color:#111}
+.button{border-color:#777;color:#171717;background:#fff;box-shadow:none}
+.button:hover:not(:disabled){border-color:#111;background:#f0f0ee}
+.button.primary{background:#171717;border-color:#171717;color:#fff;box-shadow:3px 3px 0 #c7c7c7}
+.button.primary:hover:not(:disabled){background:#363636}
+.active-bar{background:#202020;border-bottom:1px solid #111;box-shadow:none}
+.timer-chip{border-color:#a5a5a5;background:#333;color:#fff}
+.live-dot{background:#fff}.pause-dot{background:#a0a0a0}
+.eyebrow{color:#555!important}
+.page-heading p:not(.eyebrow),.hero p:not(.eyebrow){color:#666}
+.hero{background-color:#fff;background-image:linear-gradient(#ececea 1px,transparent 1px),linear-gradient(90deg,#ececea 1px,transparent 1px);background-size:28px 28px;border:2px solid #171717;box-shadow:6px 6px 0 #d6d6d3}
+.hero h1{color:#111}
+.hero-graphic{background:#1d1d1d;color:#fff;box-shadow:-20px 25px 0 rgba(0,0,0,.1)}
+.stat,.panel,.quick-links button{background:#fff;border:1px solid #bdbdbb;box-shadow:2px 2px 0 #e2e2df}
+.stat strong,.stat span,.quick-links button{color:#171717}
+.stat span{color:#6a6a6a}
+.text-link,.row-link,.breadcrumbs button{color:#171717}
+.data-table th{background:#f0f0ee;border-bottom-color:#bfbfbd;color:#555}
+.data-table td{border-bottom-color:#dfdfdc;color:#555}
+.data-table td strong{color:#171717}
+.row-actions button{border-color:#bdbdbb;background:#fff;color:#171717}
+.row-actions button:hover{background:#ededeb}
+.status,.status.doing,.status.done{background:#ededeb;color:#333;border:1px solid #b9b9b9}
+.status.doing{background:#fff;border-style:dashed}
+.status.done{background:#252525;color:#fff;border-color:#252525}
+.progress-count,.cell-sub{color:#777}
+.filters span,.empty,.loading,.subtle,.muted,.inline-input span{color:#6f6f6f}
+.filters input,.filters select,.field input,.field select,.field textarea,.heading-actions select,.cost-row input,.cost-row select,.set-line input,.inline-input input{border-color:#aaa;color:#171717}
+.filters input:focus,.filters select:focus,.field input:focus,.field textarea:focus,.cost-row input:focus,.set-line input:focus{border-color:#171717;box-shadow:0 0 0 3px #d8d8d8}
+.notice{background:#f0f0ee;border-color:#b5b5b2;color:#171717}
+.field,.form-total,.cost-footer,.summary-row,.work-control{color:#626262}
+.item-card{background:#f8f8f7;border-color:#c9c9c6}
+.item-title,.form-total strong{color:#171717}
+.breadcrumbs{color:#777}
+.detail-stats>div,.record-summary>div{background:#f1f1ef;border:1px solid #bdbdbb}
+.detail-stats span,.record-summary small{color:#686868}
+.detail-stats strong,.detail-stats small,.record-summary b{color:#171717}
+.cost-head{color:#696969}
+.cost-row button,.set-line button{background:#ededeb}
+.cost-footer{border-top-color:#c9c9c6}
+.cost-footer b,.summary-row b,.mini-records b{color:#171717}
+.summary-row{border-bottom-color:#d9d9d6}
+.summary-row.total{background:#ededeb;border:1px solid #bdbdbb;color:#171717}
+.summary-row.total b,.summary-note{color:#171717}
+.mini-records>div,.compare-lines>div{border-color:#d9d9d6;color:#666}
+.modal-backdrop{background:rgba(0,0,0,.5)}
+.modal{border:2px solid #171717;box-shadow:10px 10px 0 rgba(0,0,0,.18)}
+.modal-close{color:#555}
+.work-clock{background:#f0f0ee;border:1px solid #aaa;color:#171717}
+.checkbox{color:#171717}.checkbox input{accent-color:#171717}
+.data-table tfoot th{background:#e9e9e7;border-top-color:#bdbdbb;color:#171717}
+footer{border-top-color:#bdbdbb;color:#666}
