@@ -12,6 +12,7 @@ import {
   sheetsPerHour,
   applyCostSet,
   financialRows,
+  isDueSoon,
 } from '../lib/domain.mjs';
 
 test('品目の枚数から総枚数と進捗状態を求める', () => {
@@ -66,4 +67,10 @@ test('品目ごとの利益セルと共通原価行を計算する', () => {
   assert.equal(rows[0].profitYen, 6800);
   assert.equal(rows[1].profitYen, -500);
   assert.equal(rows.reduce((sum, row) => sum + row.profitYen, 0), 6300);
+});
+
+test('納期が近い判定は今日から7日以内', () => {
+  assert.equal(isDueSoon('2026-10-19', '2026-10-12'), true);
+  assert.equal(isDueSoon('2026-10-20', '2026-10-12'), false);
+  assert.equal(isDueSoon('2026-10-11', '2026-10-12'), false);
 });

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { financialRows, perSheetCostYen, profitYen, progress, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
+import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { completedForOrder, filterOrders, sessionDuration } from '../lib/actions.mjs';
 
 const yen = (value) => {
@@ -128,14 +128,16 @@ export default function Dashboard() {
 }
 
 function Home({ state, orders, onNavigate, onWork }) {
-  const counts = { todo: 0, doing: 0, done: 0 };
+  const counts = { todo: 0, doing: 0, done: 0, soon: 0 };
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
   orders.forEach((order) => {
     const total = totalQuantity(order.items), done = completedForOrder(state, order.id);
     counts[done === 0 ? 'todo' : done === total ? 'done' : 'doing']++;
+    if (done < total && isDueSoon(order.dueDate, today)) counts.soon++;
   });
   const recent = filterOrders(state, { sort: 'due-asc' }).slice(0, 5);
   return <><div className="hero"><div><p className="eyebrow">PRODUCTION OVERVIEW</p><h1>今日の制作を、<br/>見渡せる場所に。</h1><p>オーダー、進捗、作業時間をひとつの画面で。</p><button className="button primary large" onClick={() => onNavigate('/orders/new')}>＋ 新規オーダーを登録</button></div><div className="hero-graphic"><span>ORDER</span><b>{String(orders.length).padStart(2, '0')}</b><i>ACTIVE PRODUCTION</i></div></div>
-    <div className="stats"><Stat value={orders.length} label="すべてのオーダー" /><Stat value={counts.todo} label="未着手" /><Stat value={counts.doing} label="制作中" /><Stat value={counts.done} label="完了" /></div>
+    <div className="stats"><Stat value={orders.length} label="すべてのオーダー" /><Stat value={counts.todo} label="未着手" /><Stat value={counts.doing} label="制作中" /><Stat value={counts.done} label="完了" /><Stat value={counts.soon} label="納期7日以内" /></div>
     <section className="panel"><div className="section-head"><div><p className="eyebrow">UPCOMING</p><h2>オーダーの状況</h2></div><button className="text-link" onClick={() => onNavigate('/orders')}>一覧を見る →</button></div>{recent.length ? <OrderTable orders={recent} state={state} onNavigate={onNavigate} onWork={onWork} compact /> : <Empty message="まだオーダーがありません。最初のオーダーを登録してください。" />}</section>
     <div className="quick-links"><button onClick={() => onNavigate('/records')}>制作実績を見る <span>↗</span></button><button onClick={() => onNavigate('/cost-sets')}>原価セットを管理 <span>↗</span></button></div></>;
 }
