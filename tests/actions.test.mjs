@@ -19,6 +19,12 @@ test('販売単価と原価単価を品目ごとに保存し、旧形式の売�
   assert.equal(state.orders[0].items[0].saleUnitYen, 500);
   assert.equal(state.orders[0].items[0].costUnitYen, 20);
   assert.equal(state.orders[0].items[0].saleYen, 1000);
+  state = run(state, { type: 'order.update', orderId: 'o1', order: {
+    ...state.orders[0], content: 'ほかの項目だけ変更',
+  } });
+  assert.equal(state.orders[0].items[0].saleUnitYen, 500);
+  assert.equal(state.orders[0].items[0].costUnitYen, 20);
+  assert.equal(state.orders[0].items[0].saleYen, 1000);
 });
 
 test('オーダー作成と手動進捗修正は作業実績と独立する', () => {

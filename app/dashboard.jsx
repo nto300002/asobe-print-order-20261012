@@ -11,7 +11,6 @@ const yen = (value) => {
 };
 const uid = () => crypto.randomUUID();
 const blankItem = () => ({ id: uid(), modelNumber: '', colorName: '', colorCode: '', size: '', quantity: 1, inkColor: '', printColorCount: 1, material: '', saleUnitYen: 0, costUnitYen: 0 });
-const blankCost = () => ({ id: uid(), itemId: '', material: '', name: '', amountYen: 0 });
 const prettyTime = (ms) => {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -178,6 +177,7 @@ function PageHeading({ eyebrow, title, description, action }) { return <div clas
 
 function OrderForm({ order, onCancel, onSave }) {
   const [form, setForm] = useState(() => order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', items: [blankItem()], costLines: [] });
+  const [priceInputs, setPriceInputs] = useState({});
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const setItem = (index, key, value) => setForm((current) => ({
     ...current,
@@ -185,7 +185,24 @@ function OrderForm({ order, onCancel, onSave }) {
       ? { ...item, ...(key === 'quantity' && item.saleUnitYen == null ? { saleUnitYen: Math.trunc(itemSaleUnitYen(item)) } : {}), [key]: value }
       : item),
   }));
-  const save = (event) => { event.preventDefault(); onSave(form); };
+  const setPrice = (index, key, value) => {
+    const itemId = form.items[index].id;
+    setPriceInputs((current) => ({ ...current, [`${itemId}:${key}`]: value }));
+  };
+  const effectivePrice = (item, key) => {
+    const draft = priceInputs[`${item.id}:${key}`];
+    return draft == null || draft === ''
+      ? (key === 'saleUnitYen' ? itemSaleUnitYen(item) : Number(item.costUnitYen || 0))
+      : Number(draft);
+  };
+  const save = (event) => {
+    event.preventDefault();
+    onSave({ ...form, items: form.items.map((item) => {
+      const sale = priceInputs[`${item.id}:saleUnitYen`];
+      const cost = priceInputs[`${item.id}:costUnitYen`];
+      return { ...item, ...(sale == null || sale === '' ? {} : { saleUnitYen: sale }), ...(cost == null || cost === '' ? {} : { costUnitYen: cost }) };
+    }) });
+  };
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="基本情報と品目を入力してください。" />
     <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label="内容"><input value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label="プリント方法"><input value={form.printMethod} onChange={(e) => setField('printMethod', e.target.value)} /></Field><Field label="納期"><input type="date" value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label="引き渡し日"><input type="date" value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
     <section className="panel form-panel"><div className="section-head"><h2>品目</h2><button type="button" className="button" onClick={() => setField('items', [...form.items, blankItem()])}>＋ 品目を追加</button></div>
@@ -198,14 +215,14 @@ function OrderForm({ order, onCancel, onSave }) {
           <Field label="インクカラー"><input value={item.inkColor || ''} onChange={(e) => setItem(index, 'inkColor', e.target.value)} /></Field>
           <Field label="サイズ"><input value={item.size || ''} onChange={(e) => setItem(index, 'size', e.target.value)} /></Field>
           <Field label="数量 *"><input type="number" min="0" required value={item.quantity} onChange={(e) => setItem(index, 'quantity', e.target.value)} /></Field>
-          <Field label="販売単価・税抜（円/枚）"><input type="number" min="0" step="1" value={Math.trunc(itemSaleUnitYen(item))} onChange={(e) => setItem(index, 'saleUnitYen', e.target.value)} /></Field>
-          <Field label="原価・税抜（円/枚）"><input type="number" min="0" step="1" value={item.costUnitYen ?? 0} onChange={(e) => setItem(index, 'costUnitYen', e.target.value)} /></Field>
+          <Field label="販売単価・税抜（円/枚）"><input type="number" min="0" step="1" placeholder="0" value={priceInputs[`${item.id}:saleUnitYen`] ?? ''} onChange={(e) => setPrice(index, 'saleUnitYen', e.target.value)} /></Field>
+          <Field label="原価・税抜（円/枚）"><input type="number" min="0" step="1" placeholder="0" value={priceInputs[`${item.id}:costUnitYen`] ?? ''} onChange={(e) => setPrice(index, 'costUnitYen', e.target.value)} /></Field>
           <Field label="プリント色数"><input type="number" min="1" value={item.printColorCount || 1} onChange={(e) => setItem(index, 'printColorCount', e.target.value)} /></Field>
           <Field label="素材区分"><input value={item.material || ''} onChange={(e) => setItem(index, 'material', e.target.value)} /></Field>
         </div>
-        <p className="item-calculation">1枚あたり利益: <strong>{yen(Number(item.saleUnitYen ?? Math.trunc(itemSaleUnitYen(item))) - Number(item.costUnitYen || 0))}</strong></p>
+        <p className="item-calculation">1枚あたり利益: <strong>{yen(effectivePrice(item, 'saleUnitYen') - effectivePrice(item, 'costUnitYen'))}</strong></p>
       </div>)}
-      {form.items.some((item) => item.saleUnitYen == null && Number(item.saleYen || 0) > 0) && <p className="muted">旧形式の販売額は保存済みの品目合計額を維持します。数量または販売単価を変更すると、円単位に切り下げた単価で再計算します。</p>}
+      {order && <p className="muted">単価欄を空欄のまま保存すると、現在の金額を維持します。変更する場合は金額を入力してください。</p>}
       <div className="form-total">総枚数 <strong>{form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)} 枚</strong></div>
     </section>
     <div className="form-actions"><button type="button" className="button" onClick={onCancel}>キャンセル</button><button className="button primary" type="submit">保存する</button></div></form></>;
@@ -213,9 +230,8 @@ function OrderForm({ order, onCancel, onSave }) {
 function Field({ label, children }) { return <label className="field"><span>{label}</span>{children}</label>; }
 
 function Detail({ order, state, onNavigate, onSend, onModal }) {
-  const [costLines, setCostLines] = useState(() => structuredClone(order.costLines || []));
   const [doneValue, setDoneValue] = useState(() => completedForOrder(state, order.id));
-  useEffect(() => { setCostLines(structuredClone(order.costLines || [])); setDoneValue(completedForOrder(state, order.id)); }, [order.updatedAt, state.sessions.length]);
+  useEffect(() => { setDoneValue(completedForOrder(state, order.id)); }, [order.updatedAt, state.sessions.length]);
   const total = totalQuantity(order.items);
   const done = completedForOrder(state, order.id);
   const info = progress(total, done);
@@ -229,10 +245,7 @@ function Detail({ order, state, onNavigate, onSend, onModal }) {
     <PageHeading eyebrow={`ORDER  /  ${order.id.slice(0, 8).toUpperCase()}`} title={order.customerName} description={order.content || 'プリントオーダー'} action={<div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>編集</button><button className="button primary" onClick={() => onModal({ type: 'start', orderId: order.id })}>＋ 作業をする</button></div>} />
     <div className="detail-stats"><div><span>納期</span><strong>{order.dueDate || '未設定'}</strong></div><div><span>引き渡し日</span><strong>{order.handoffDate || '未設定'}</strong></div><div><span>進捗</span><strong>{info.text}</strong><small>{info.state}</small></div></div>
     <div className="detail-layout"><div className="detail-main">
-      <section className="panel"><div className="section-head"><div><p className="eyebrow">COSTS</p><h2>追加原価</h2></div><div className="heading-actions"><select aria-label="素材(定型入力)セットを選択" defaultValue="" onChange={(e) => { if (e.target.value) onModal({ type: 'applySet', orderId: order.id, setId: e.target.value }); e.target.value = ''; }}><option value="">セットを選ぶ</option>{state.costSets.map((set) => <option key={set.id} value={set.id}>{set.name}</option>)}</select><button className="button" onClick={() => setCostLines([...costLines, blankCost()])}>＋ 行を追加</button></div></div>
-        <div className="cost-editor"><div className="cost-head"><span>素材・品目</span><span>名目</span><span>金額（税抜）</span><span></span></div>{costLines.map((line, index) => <div className="cost-row" key={line.id}><select aria-label="品目" value={line.itemId || ''} onChange={(e) => setCostLines(costLines.map((entry, i) => i === index ? { ...entry, itemId: e.target.value, material: order.items.find((item) => item.id === e.target.value)?.material || '' } : entry))}><option value="">共通原価</option>{order.items.map((item) => <option value={item.id} key={item.id}>{[item.modelNumber || '品目', item.colorName, item.size, item.inkColor].filter(Boolean).join(' / ')}</option>)}</select><input aria-label="原価の名目" placeholder="例: 版代" value={line.name || ''} onChange={(e) => setCostLines(costLines.map((entry, i) => i === index ? { ...entry, name: e.target.value } : entry))} /><input aria-label="原価の金額" type="number" min="0" value={line.amountYen ?? 0} onChange={(e) => setCostLines(costLines.map((entry, i) => i === index ? { ...entry, amountYen: e.target.value } : entry))} /><button aria-label="原価行を削除" onClick={() => setCostLines(costLines.filter((_, i) => i !== index))}>×</button></div>)}{costLines.length === 0 && <p className="muted">追加原価はまだありません。</p>}</div>
-        <div className="cost-footer"><span>追加原価の合計: <b>{yen(costLines.reduce((sum, line) => sum + Number(line.amountYen || 0), 0))}</b></span><button className="button primary" onClick={() => onSend({ type: 'order.update', orderId: order.id, order: { ...order, costLines } }, { notice: '追加原価を保存しました' })}>追加原価を保存</button></div></section>
-      <section className="panel"><div className="section-head"><div><p className="eyebrow">PROFIT SHEET</p><h2>品目・素材別の利益</h2></div><span className="subtle">販売単価 − 原価単価 = 1枚あたり利益</span></div>
+      <section className="panel"><div className="section-head"><div><p className="eyebrow">PROFIT SHEET</p><h2>品目・素材別の利益</h2></div><div className="heading-actions"><span className="subtle">販売単価 − 原価単価 = 1枚あたり利益</span>{state.costSets.length > 0 && <select aria-label="素材(定型入力)セットを適用" defaultValue="" onChange={(e) => { if (e.target.value) onModal({ type: 'applySet', orderId: order.id, setId: e.target.value }); e.target.value = ''; }}><option value="">素材セットを適用</option>{state.costSets.map((set) => <option key={set.id} value={set.id}>{set.name}</option>)}</select>}</div></div>
         <div className="table-scroll"><table className="data-table profit-table"><thead><tr><th>品番・カラー</th><th>インク・サイズ</th><th>数量</th><th>販売単価</th><th>原価単価</th><th>利益 / 枚</th><th>原価合計</th><th>利益合計</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
           <td><strong>{row.label}</strong><small className="cell-sub">{row.kind === 'item' ? [row.colorName, row.colorCode, row.material].filter(Boolean).join(' · ') || '—' : row.material}</small></td>
           <td>{row.kind === 'item' ? <>{row.inkColor || '—'}<small className="cell-sub">サイズ {row.size || '—'}</small></> : '追加原価'}</td>
@@ -242,7 +255,7 @@ function Detail({ order, state, onNavigate, onSend, onModal }) {
           <td><strong>{row.unitProfitYen == null ? '—' : yen(row.unitProfitYen)}</strong></td>
           <td>{yen(row.costYen)}</td>
           <td><strong>{yen(row.profitYen)}</strong></td>
-        </tr>)}</tbody><tfoot><tr><th colSpan="6">合計（追加原価を含む）</th><th>{yen(costTotal)}</th><th>{yen(profitYen(saleTotal, costTotal))}</th></tr></tfoot></table></div></section>
+        </tr>)}</tbody><tfoot><tr><th colSpan="6">{order.costLines?.length ? '合計（追加原価を含む）' : '合計'}</th><th>{yen(costTotal)}</th><th>{yen(profitYen(saleTotal, costTotal))}</th></tr></tfoot></table></div></section>
       <section className="panel"><div className="section-head"><div><p className="eyebrow">PERFORMANCE</p><h2>このオーダーの制作実績</h2></div><button className="text-link" onClick={() => onNavigate(`/records?order=${order.id}`)}>すべて見る →</button></div>{recentSessions.length ? <div className="mini-records">{recentSessions.map((session) => <div key={session.id}><span>{asDate(session.completedAt)}</span><b>{session.completedQuantity} 枚</b><span>{(sessionDuration(session) / 3_600_000).toFixed(1)} h</span></div>)}</div> : <Empty message="制作実績はまだありません。" />}</section>
     </div><aside className="detail-aside"><section className="panel summary-panel"><p className="eyebrow">PROFIT SUMMARY</p><h2>金額のまとめ</h2><div className="summary-row"><span>販売額 合計</span><b>{yen(saleTotal)}</b></div><div className="summary-row"><span>仕入れ原価</span><b>{yen(costTotal)}</b></div><div className="summary-row total"><span>全体利益</span><b>{yen(profitYen(saleTotal, costTotal))}</b></div><div className="summary-row"><span>1枚あたり原価</span><b>{yen(perSheetCostYen(costTotal, total))}</b></div><p className="summary-note">素材別の利益</p>{[...group].map(([name, amount]) => <div className="summary-row" key={name}><span>{name}</span><b>{yen(amount)}</b></div>)}</section>
       <section className="panel aside-panel"><p className="eyebrow">PROGRESS</p><h2>進捗を修正</h2><p className="muted">作業記録を残したまま、表示する完了枚数を調整します。</p><div className="inline-input"><input type="number" min="0" max={total} value={doneValue} onChange={(e) => setDoneValue(e.target.value)} /><span>/ {total} 枚</span></div><button className="button full" onClick={() => onSend({ type: 'order.progress', orderId: order.id, completed: doneValue }, { notice: '進捗を更新しました' })}>進捗を保存</button></section>
