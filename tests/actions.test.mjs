@@ -42,6 +42,17 @@ test('原価セットの編集は既存オーダーを変えず、適用時だ�
   assert.equal(state.orders[0].costLines[0].amountYen, 1200);
 });
 
+test('素材セットの削除は対象セットだけを消し適用済みオーダーを変えない', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'costSet.save', set: { id: 'set1', name: '標準', lines: [{ id: 'l1', name: '版', amountYen: 1200 }] } });
+  state = run(state, { type: 'costSet.save', set: { id: 'set2', name: '予備', lines: [{ id: 'l2', name: 'インク', amountYen: 300 }] } });
+  state = run(state, { type: 'costSet.apply', orderId: 'o1', setId: 'set1' });
+  state = run(state, { type: 'costSet.delete', setId: 'set1' });
+  assert.deepEqual(state.costSets.map((entry) => entry.id), ['set2']);
+  assert.equal(state.orders[0].costLines[0].amountYen, 1200);
+  assert.throws(() => run(state, { type: 'costSet.delete', setId: 'set1' }), /見つかりません/);
+});
+
 test('削除したオーダーは一覧対象外になり、作業履歴は残る', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
