@@ -51,6 +51,46 @@ test('削除したオーダーは一覧対象外になり、作業履歴は残�
   assert.equal(state.sessions.length, 1);
 });
 
+test('制作実績の削除は対象記録だけを消して進捗を再計算する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
+  state = run(state, { type: 'session.complete', sessionId: 's1', completedQuantity: 4 });
+  state = run(state, { type: 'order.progress', orderId: 'o1', completed: 1 });
+  state = run(state, { type: 'session.delete', sessionId: 's1' });
+  assert.equal(state.sessions.length, 0);
+  assert.equal(completedForOrder(state, 'o1'), 0);
+  assert.throws(() => run(state, { type: 'session.delete', sessionId: 's1' }), /作業が見つかりません/);
+});
+
+test('オーダーと関連履歴の削除は他のオーダーの作業を残す', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'order.create', order: { ...order, id: 'o2', customerName: '顧客B' } });
+  state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
+  state = run(state, { type: 'session.start', id: 's2', orderId: 'o2', people: 1 });
+  state = run(state, { type: 'session.start', id: 's3', orderId: 'o1', people: 1 });
+  state = run(state, { type: 'session.complete', sessionId: 's3', completedQuantity: 2 });
+  state = run(state, { type: 'order.delete', orderId: 'o1', deleteHistory: true });
+  assert.ok(state.orders[0].deletedAt);
+  assert.deepEqual(state.sessions.map((entry) => entry.id), ['s2']);
+});
+
+test('進行中の作業は制作履歴の行削除で消せない', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
+  assert.throws(() => run(state, { type: 'session.delete', sessionId: 's1' }), /完了した作業だけ削除/);
+  assert.equal(state.sessions.length, 1);
+});
+
+test('オーダーのみ削除した後も残した作業を完了・修正できる', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
+  state = run(state, { type: 'order.delete', orderId: 'o1', deleteHistory: false });
+  state = run(state, { type: 'session.complete', sessionId: 's1', completedQuantity: 2 });
+  state = run(state, { type: 'session.update', sessionId: 's1', completedQuantity: 3, people: 1 });
+  assert.equal(state.sessions[0].completedQuantity, 3);
+  assert.ok(state.orders[0].deletedAt);
+});
+
 test('制作実績の修正で進捗を再計算し、超過は拒否する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });

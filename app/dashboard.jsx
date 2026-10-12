@@ -119,8 +119,22 @@ export default function Dashboard() {
         }} />}
         {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
         {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>総枚数を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。品目の枚数を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>総枚数を修正</button></div></div>}
-        {modal.type === 'delete' && <div><p className="eyebrow">オーダーの削除</p><h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2><p className="muted">オーダーを一覧から除外します。完了した作業の記録は保持されます。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>削除する</button></div></div>}
+        {modal.type === 'delete' && <div>
+          <p className="eyebrow">オーダーの削除</p>
+          <h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2>
+          <p className="muted">オーダーを一覧から除外します。関連する作業記録は {state.sessions.filter((entry) => entry.orderId === modal.orderId).length} 件あります。</p>
+          <label className="checkbox"><input type="checkbox" checked={Boolean(modal.deleteHistory)} disabled={!state.sessions.some((entry) => entry.orderId === modal.orderId)} onChange={(e) => setModal({ ...modal, deleteHistory: e.target.checked })} /> 関連する制作履歴も削除する</label>
+          <p className="muted">{modal.deleteHistory ? 'このオーダーの制作履歴と進行中・停止中の作業も削除します。' : '制作履歴と進行中・停止中の作業は残します。'}</p>
+          <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId, deleteHistory: Boolean(modal.deleteHistory) }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>削除する</button></div>
+        </div>}
         {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
+        {modal.type === 'deleteRecord' && <div>
+          <p className="eyebrow">制作実績の削除</p>
+          <h2>この制作履歴を削除しますか？</h2>
+          <p className="muted">{state.orders.find((entry) => entry.id === state.sessions.find((session) => session.id === modal.sessionId)?.orderId)?.customerName || '削除済みオーダー'} · {asDate(state.sessions.find((entry) => entry.id === modal.sessionId)?.completedAt)} · {state.sessions.find((entry) => entry.id === modal.sessionId)?.completedQuantity} 枚</p>
+          <p className="muted">この記録を削除すると、オーダーの進捗と制作実績の集計を更新します。</p>
+          <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'session.delete', sessionId: modal.sessionId }, { notice: '制作履歴を削除しました' })) setModal(null); }}>削除する</button></div>
+        </div>}
         {modal.type === 'applySet' && <div><p className="eyebrow">原価セットの適用</p><h2>このオーダーに適用しますか？</h2><p className="muted">選択したオーダーの原価行だけを更新します。他のオーダーは変更しません。</p><div className="compare-lines">{state.costSets.find((entry) => entry.id === modal.setId)?.lines.map((line) => <div key={line.id}><span>{line.name}</span><strong>{yen(line.amountYen)}</strong></div>)}</div><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button primary" onClick={async () => { if (await send({ type: 'costSet.apply', orderId: modal.orderId, setId: modal.setId }, { notice: '原価セットを適用しました' })) setModal(null); }}>このオーダーに適用</button></div></div>}
       </Modal>}
     </div>
@@ -212,10 +226,10 @@ function Records({ state, onModal }) {
   return <><PageHeading eyebrow="WORK LOG" title="制作実績" description="オーダーごとの作業を確認し、必要に応じて記録を修正します。" />
     <div className="filters"><select aria-label="オーダーで絞り込み" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">すべてのオーダー</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.customerName} · {order.content}</option>)}</select><span>{sessions.length} 件の記録</span></div>
     <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div><div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div><div><small>1時間あたり</small><b>{sheetsPerHour(sumSheets, sumMs) ?? '—'} 枚</b></div></div>
-    <section className="panel"><div className="table-scroll"><table className="data-table"><thead><tr><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>人数</th><th>職員補助</th><th>1時間あたり枚数</th><th>メモ</th><th></th></tr></thead><tbody>{sessions.map((session) => {
+    <section className="panel"><div className="table-scroll"><table className="data-table"><thead><tr><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>人数</th><th>職員補助</th><th>1時間あたり枚数</th><th>メモ</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
       const order = state.orders.find((entry) => entry.id === session.orderId);
       const ms = sessionDuration(session);
-      return <tr key={session.id}><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people}</td><td>{session.staffHelp ? 'あり' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td>{session.memo || '—'}</td><td><button className="text-link" onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button></td></tr>;
+      return <tr key={session.id}><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people}</td><td>{session.staffHelp ? 'あり' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td>{session.memo || '—'}</td><td><div className="row-actions"><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
     })}</tbody></table>{sessions.length === 0 && <Empty message="制作実績はまだありません。" />}</div></section></>;
 }
 
