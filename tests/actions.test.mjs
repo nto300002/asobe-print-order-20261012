@@ -9,6 +9,18 @@ const order = {
 };
 const run = (state, action) => applyAction(state, action, 1000);
 
+test('販売単価と原価単価を品目ごとに保存し、旧形式の売値も維持する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  assert.equal(state.orders[0].items[0].saleYen, 8000);
+  state = run(state, { type: 'order.update', orderId: 'o1', order: {
+    ...state.orders[0],
+    items: [{ ...state.orders[0].items[0], quantity: 2, saleUnitYen: 500, costUnitYen: 20 }],
+  } });
+  assert.equal(state.orders[0].items[0].saleUnitYen, 500);
+  assert.equal(state.orders[0].items[0].costUnitYen, 20);
+  assert.equal(state.orders[0].items[0].saleYen, 1000);
+});
+
 test('オーダー作成と手動進捗修正は作業実績と独立する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   state = run(state, { type: 'order.progress', orderId: 'o1', completed: 3 });

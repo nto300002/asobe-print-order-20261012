@@ -59,14 +59,36 @@ test('原価セット変更は明示的に対象を選んだオーダーだけ�
   assert.deepEqual(second, [{ name: '版', amount: 1000 }]);
 });
 
-test('品目ごとの利益セルと共通原価行を計算する', () => {
+test('色・インク・サイズ別の販売単価から原価単価を引き、枚数分の利益を計算する', () => {
   const rows = financialRows(
-    [{ id: 'i1', modelNumber: 'TS-100', saleYen: 8000, material: 'Tシャツ' }],
-    [{ id: 'c1', itemId: 'i1', amountYen: 1200 }, { id: 'c2', itemId: '', name: '版代', amountYen: 500 }],
+    [{ id: 'i1', modelNumber: '5001-01', colorName: 'ブラック', inkColor: 'ホワイト', size: 'S', quantity: 2, saleUnitYen: 500, costUnitYen: 20, material: 'Tシャツ' }],
+    [{ id: 'c1', itemId: 'i1', name: '版代', amountYen: 100 }],
   );
-  assert.equal(rows[0].profitYen, 6800);
-  assert.equal(rows[1].profitYen, -500);
-  assert.equal(rows.reduce((sum, row) => sum + row.profitYen, 0), 6300);
+  assert.equal(rows[0].saleUnitYen, 500);
+  assert.equal(rows[0].costUnitYen, 20);
+  assert.equal(rows[0].unitProfitYen, 480);
+  assert.equal(rows[0].saleYen, 1000);
+  assert.equal(rows[0].costYen, 40);
+  assert.equal(rows[0].profitYen, 960);
+  assert.equal(rows[1].profitYen, -100);
+  assert.equal(rows.reduce((sum, row) => sum + row.profitYen, 0), 860);
+});
+
+test('旧形式の品目合計売値は編集まで金額を保持する', () => {
+  const rows = financialRows([{ id: 'i1', quantity: 3, saleYen: 1000 }], []);
+  assert.equal(rows[0].saleYen, 1000);
+  assert.equal(rows[0].saleUnitYen, 1000 / 3);
+});
+
+test('同じ品番でもカラー・インク・サイズ別の単価を独立して計算する', () => {
+  const rows = financialRows([
+    { id: 's', modelNumber: '5001-01', colorName: 'ブラック', inkColor: '白', size: 'S', quantity: 1, saleUnitYen: 500, costUnitYen: 20 },
+    { id: 'm', modelNumber: '5001-01', colorName: 'ネオン', inkColor: '黒', size: 'M', quantity: 2, saleUnitYen: 700, costUnitYen: 30 },
+  ], []);
+  assert.deepEqual(rows.map((row) => row.unitProfitYen), [480, 670]);
+  assert.deepEqual(rows.map((row) => row.profitYen), [480, 1340]);
+  assert.equal(rows[1].colorName, 'ネオン');
+  assert.equal(rows[1].size, 'M');
 });
 
 test('納期が近い判定は今日から7日以内', () => {

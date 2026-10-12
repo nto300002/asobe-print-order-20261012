@@ -69,3 +69,7 @@
 .checkbox{color:#171717}.checkbox input{accent-color:#171717}
 .data-table tfoot th{background:#e9e9e7;border-top-color:#bdbdbb;color:#171717}
 footer{border-top-color:#bdbdbb;color:#666}
+.item-calculation{margin:16px 0 0;padding-top:12px;border-top:1px solid #d2d2d0;color:#555;font-size:12px}
+.item-calculation strong{color:#171717;font-size:16px;margin-left:6px}
+.profit-table th:nth-child(n+3),.profit-table td:nth-child(n+3){text-align:right}
+.profit-table th:first-child,.profit-table td:first-child{min-width:175px}
