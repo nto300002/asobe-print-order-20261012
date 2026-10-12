@@ -13,7 +13,17 @@ import {
   applyCostSet,
   financialRows,
   isDueSoon,
+  requiredUnitPriceYen,
 } from '../lib/domain.mjs';
+
+test('単価は両欄とも数値の入力を必須とし、0円は有効', () => {
+  assert.equal(requiredUnitPriceYen('0'), 0);
+  assert.equal(requiredUnitPriceYen('28'), 28);
+  assert.throws(() => requiredUnitPriceYen(''), /単価を入力してください/);
+  assert.throws(() => requiredUnitPriceYen(undefined), /単価を入力してください/);
+  assert.throws(() => requiredUnitPriceYen('-1'), /0円以上/);
+  assert.throws(() => requiredUnitPriceYen('abc'), /数値/);
+});
 
 test('品目の枚数から総枚数と進捗状態を求める', () => {
   assert.equal(totalQuantity([{ quantity: 3 }, { quantity: 7 }]), 10);

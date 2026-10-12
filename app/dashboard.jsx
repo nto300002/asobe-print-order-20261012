@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { financialRows, isDueSoon, itemSaleUnitYen, perSheetCostYen, profitYen, progress, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
+import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { completedForOrder, filterOrders, sessionDuration } from '../lib/actions.mjs';
 
 const yen = (value) => {
@@ -178,29 +178,31 @@ function PageHeading({ eyebrow, title, description, action }) { return <div clas
 function OrderForm({ order, onCancel, onSave }) {
   const [form, setForm] = useState(() => order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', items: [blankItem()], costLines: [] });
   const [priceInputs, setPriceInputs] = useState({});
+  const [priceErrors, setPriceErrors] = useState({});
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const setItem = (index, key, value) => setForm((current) => ({
-    ...current,
-    items: current.items.map((item, i) => i === index
-      ? { ...item, ...(key === 'quantity' && item.saleUnitYen == null ? { saleUnitYen: Math.trunc(itemSaleUnitYen(item)) } : {}), [key]: value }
-      : item),
-  }));
+  const setItem = (index, key, value) => setForm((current) => ({ ...current, items: current.items.map((item, i) => i === index ? { ...item, [key]: value } : item) }));
   const setPrice = (index, key, value) => {
     const itemId = form.items[index].id;
-    setPriceInputs((current) => ({ ...current, [`${itemId}:${key}`]: value }));
+    const fieldId = `${itemId}:${key}`;
+    setPriceInputs((current) => ({ ...current, [fieldId]: value }));
+    if (value !== '') setPriceErrors((current) => ({ ...current, [fieldId]: '' }));
   };
   const effectivePrice = (item, key) => {
     const draft = priceInputs[`${item.id}:${key}`];
-    return draft == null || draft === ''
-      ? (key === 'saleUnitYen' ? itemSaleUnitYen(item) : Number(item.costUnitYen || 0))
-      : Number(draft);
+    return draft == null || draft === '' ? null : Number(draft);
   };
   const save = (event) => {
     event.preventDefault();
+    const errors = {};
+    for (const item of form.items) for (const key of ['saleUnitYen', 'costUnitYen']) {
+      try { requiredUnitPriceYen(priceInputs[`${item.id}:${key}`]); }
+      catch (error) { errors[`${item.id}:${key}`] = error.message; }
+    }
+    if (Object.keys(errors).length) { setPriceErrors(errors); return; }
     onSave({ ...form, items: form.items.map((item) => {
       const sale = priceInputs[`${item.id}:saleUnitYen`];
       const cost = priceInputs[`${item.id}:costUnitYen`];
-      return { ...item, ...(sale == null || sale === '' ? {} : { saleUnitYen: sale }), ...(cost == null || cost === '' ? {} : { costUnitYen: cost }) };
+      return { ...item, saleUnitYen: requiredUnitPriceYen(sale), costUnitYen: requiredUnitPriceYen(cost) };
     }) });
   };
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="基本情報と品目を入力してください。" />
@@ -215,14 +217,14 @@ function OrderForm({ order, onCancel, onSave }) {
           <Field label="インクカラー"><input value={item.inkColor || ''} onChange={(e) => setItem(index, 'inkColor', e.target.value)} /></Field>
           <Field label="サイズ"><input value={item.size || ''} onChange={(e) => setItem(index, 'size', e.target.value)} /></Field>
           <Field label="数量 *"><input type="number" min="0" required value={item.quantity} onChange={(e) => setItem(index, 'quantity', e.target.value)} /></Field>
-          <Field label="販売単価・税抜（円/枚）"><input type="number" min="0" step="1" placeholder="0" value={priceInputs[`${item.id}:saleUnitYen`] ?? ''} onChange={(e) => setPrice(index, 'saleUnitYen', e.target.value)} /></Field>
-          <Field label="原価・税抜（円/枚）"><input type="number" min="0" step="1" placeholder="0" value={priceInputs[`${item.id}:costUnitYen`] ?? ''} onChange={(e) => setPrice(index, 'costUnitYen', e.target.value)} /></Field>
+          <Field label="販売単価・税抜（円/枚） *"><input type="number" min="0" step="1" required placeholder="0" value={priceInputs[`${item.id}:saleUnitYen`] ?? ''} aria-invalid={Boolean(priceErrors[`${item.id}:saleUnitYen`])} onInvalid={() => setPriceErrors((current) => ({ ...current, [`${item.id}:saleUnitYen`]: '販売単価を入力してください' }))} onChange={(e) => setPrice(index, 'saleUnitYen', e.target.value)} />{priceErrors[`${item.id}:saleUnitYen`] && <small className="price-error" role="alert">{priceErrors[`${item.id}:saleUnitYen`]}</small>}</Field>
+          <Field label="原価・税抜（円/枚） *"><input type="number" min="0" step="1" required placeholder="0" value={priceInputs[`${item.id}:costUnitYen`] ?? ''} aria-invalid={Boolean(priceErrors[`${item.id}:costUnitYen`])} onInvalid={() => setPriceErrors((current) => ({ ...current, [`${item.id}:costUnitYen`]: '原価を入力してください' }))} onChange={(e) => setPrice(index, 'costUnitYen', e.target.value)} />{priceErrors[`${item.id}:costUnitYen`] && <small className="price-error" role="alert">{priceErrors[`${item.id}:costUnitYen`]}</small>}</Field>
           <Field label="プリント色数"><input type="number" min="1" value={item.printColorCount || 1} onChange={(e) => setItem(index, 'printColorCount', e.target.value)} /></Field>
           <Field label="素材区分"><input value={item.material || ''} onChange={(e) => setItem(index, 'material', e.target.value)} /></Field>
         </div>
-        <p className="item-calculation">1枚あたり利益: <strong>{yen(effectivePrice(item, 'saleUnitYen') - effectivePrice(item, 'costUnitYen'))}</strong></p>
+        <p className="item-calculation">1枚あたり利益: <strong>{effectivePrice(item, 'saleUnitYen') == null || effectivePrice(item, 'costUnitYen') == null ? '—' : yen(effectivePrice(item, 'saleUnitYen') - effectivePrice(item, 'costUnitYen'))}</strong></p>
       </div>)}
-      {order && <p className="muted">単価欄を空欄のまま保存すると、現在の金額を維持します。変更する場合は金額を入力してください。</p>}
+      <p className="muted">販売単価と原価は各品目で必須です。0円の場合も「0」を入力してください。</p>
       <div className="form-total">総枚数 <strong>{form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)} 枚</strong></div>
     </section>
     <div className="form-actions"><button type="button" className="button" onClick={onCancel}>キャンセル</button><button className="button primary" type="submit">保存する</button></div></form></>;
