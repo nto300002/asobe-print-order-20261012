@@ -214,7 +214,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   };
   const chooseMaterial = (index, id) => {
     const material = settings.materials.find((item) => item.id === id);
-    if (material) setMaterial(index, structuredClone(material));
+    setMaterial(index, material ? structuredClone(material) : { id: uid(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' });
   };
   const addMaterial = () => setInput('materials', [...form.orderInput.materials, { id: uid(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }]);
   const removeMaterial = (index) => setInput('materials', form.orderInput.materials.filter((_, i) => i !== index));
@@ -225,7 +225,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     <section className="panel form-panel"><h2>注文内容</h2><p className="muted">登録済みの候補を選ぶと金額が入ります。選択後も各欄を自由に変更できます。</p>
       <div className="form-grid">
         <Field label="ボディの候補"><select value={bodyPreset} onChange={(e) => chooseBody(e.target.value)}><option value="">自由入力</option>{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></Field>
-        <Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setInput('body', { ...form.orderInput.body, name: e.target.value })} /></Field>
+        <Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, bodyId: 'custom-body', body: { ...current.orderInput.body, id: 'custom-body', name: e.target.value } } }))} /></Field>
         <Field label="枚数 *"><input type="number" min="1" required disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
         <Field label="仕入れ単価（円）"><input type="number" min="0" required value={form.orderInput.body.costYen} onChange={(e) => setInput('body', { ...form.orderInput.body, costYen: e.target.value })} /></Field>
         <Field label="販売単価（円）"><input type="number" min="0" required value={form.orderInput.body.saleYen} onChange={(e) => setInput('body', { ...form.orderInput.body, saleYen: e.target.value })} /></Field>
@@ -240,7 +240,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     <section className="panel form-panel"><div className="section-head"><h2>材料</h2><button type="button" className="button" onClick={addMaterial}>＋ 材料を追加</button></div><p className="muted">設定済みの材料を選ぶか、材料名・費用・計算式を自由入力してください。</p>
       <div className="order-materials">{form.orderInput.materials.map((material, index) => <div className="item-card" key={index}><div className="item-title"><strong>材料 {index + 1}</strong><button type="button" onClick={() => removeMaterial(index)}>削除</button></div><div className="form-grid">
         <Field label="登録済み材料"><select value={settings.materials.some((item) => item.id === material.id) ? material.id : ''} onChange={(e) => chooseMaterial(index, e.target.value)}><option value="">自由入力</option>{settings.materials.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="材料名 *"><input required value={material.name} onChange={(e) => setMaterial(index, { name: e.target.value })} /></Field>
+        <Field label="材料名 *"><input required value={material.name} onChange={(e) => setMaterial(index, { id: settings.materials.some((item) => item.id === material.id) ? uid() : material.id, name: e.target.value })} /></Field>
         <Field label="材料費（円）"><input type="number" min="0" required value={material.unitYen} onChange={(e) => setMaterial(index, { unitYen: e.target.value })} /></Field>
         <Field label="計算式 *"><input required value={material.formula} onChange={(e) => setMaterial(index, { formula: e.target.value })} /></Field>
         <Field label="メモ"><input value={material.memo || ''} onChange={(e) => setMaterial(index, { memo: e.target.value })} /></Field>
