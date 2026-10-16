@@ -73,10 +73,10 @@ test('独自材料式は原価に一度だけ加算し、設定変更で新し�
   assert.equal(calculateEstimate(input(), s).costs.total, 5238);
 });
 
-test('選択した定型セットの明細は見積原価へ一度だけ加算する', () => {
+test('削除した定型セットの入力は新しい見積原価へ加算しない', () => {
   const result = calculateEstimate({ ...input(), extraLines: [{ name: '特別資材', amountYen: 50, memo: '予備' }] }, settings());
-  assert.equal(result.costs.total, 5248);
-  assert.equal(result.costs.extra, 50);
+  assert.equal(result.costs.total, 5198);
+  assert.equal('extraLines' in result.costs, false);
 });
 
 test('職員補助人時はスタッフ人時に足す', () => {

@@ -53,28 +53,13 @@ test('作業完了で進捗を加算し、超過なら状態を変えない', ()
   assert.equal(state.sessions[1].status, 'running');
 });
 
-test('原価セットの編集は既存オーダーを変えず、適用時だけ変える', () => {
-  let state = run(emptyState(), { type: 'order.create', order });
-  state = run(state, { type: 'costSet.save', set: { id: 'set1', name: '標準', lines: [{ id: 'l1', name: '版', amountYen: 1200 }] } });
+test('定型入力セットの操作を受け付けず、既存オーダーの原価は維持する', () => {
+  const state = run(emptyState(), { type: 'order.create', order });
+  assert.equal('costSets' in emptyState(), false);
+  for (const type of ['costSet.save', 'costSet.apply', 'costSet.delete']) {
+    assert.throws(() => run(state, { type, orderId: 'o1', setId: 'set1', set: { name: '標準' } }), /操作が見つかりません/);
+  }
   assert.equal(state.orders[0].costLines[0].amountYen, 1000);
-  state = run(state, { type: 'costSet.apply', orderId: 'o1', setId: 'set1' });
-  assert.equal(state.orders[0].costLines[0].amountYen, 1200);
-});
-
-test('素材セットの削除は対象セットだけを消し適用済みオーダーを変えない', () => {
-  let state = run(emptyState(), { type: 'order.create', order });
-  state = run(state, { type: 'costSet.save', set: { id: 'set1', name: '標準', lines: [{ id: 'l1', name: '版', amountYen: 1200 }] } });
-  state = run(state, { type: 'costSet.save', set: { id: 'set2', name: '予備', lines: [{ id: 'l2', name: 'インク', amountYen: 300 }] } });
-  state = run(state, { type: 'costSet.apply', orderId: 'o1', setId: 'set1' });
-  state = run(state, { type: 'costSet.delete', setId: 'set1' });
-  assert.deepEqual(state.costSets.map((entry) => entry.id), ['set2']);
-  assert.equal(state.orders[0].costLines[0].amountYen, 1200);
-  assert.throws(() => run(state, { type: 'costSet.delete', setId: 'set1' }), /見つかりません/);
-});
-
-test('素材セット明細のメモを保存する', () => {
-  const state = run(emptyState(), { type: 'costSet.save', set: { id: 'set1', name: '標準', lines: [{ id: 'l1', name: '袋', amountYen: 20, memo: '透明' }] } });
-  assert.equal(state.costSets[0].lines[0].memo, '透明');
 });
 
 test('削除したオーダーは一覧対象外になり、作業履歴は残る', () => {
@@ -158,6 +143,17 @@ test('見積を保存し、設定変更後も保存時の金額を維持する',
   state = run(state, { type: 'estimate.settings.save', settings: { ...settings, plateSaleYen: 9000 } });
   assert.equal(state.orders[0].estimate.result.sales.total, 8760);
   assert.equal(calculateEstimate(state.orders[0].estimate.input, state.orders[0].estimate.settings).sales.total, 8760);
+});
+
+test('見積保存時に旧定型セット項目を取り込まない', () => {
+  const state = run(emptyState(), { type: 'order.create', order });
+  const next = run(state, { type: 'estimate.save', orderId: 'o1', input: {
+    bodyId: state.estimateSettings.bodies[0].id, quantity: 2, colors: 1, locations: 1, plates: 1,
+    setId: 'old-set', extraLines: [{ name: '旧材料', amountYen: 50 }],
+  } });
+  assert.equal('setId' in next.orders[0].estimate.input, false);
+  assert.equal('extraLines' in next.orders[0].estimate.input, false);
+  assert.equal('extraLines' in next.orders[0].estimate.result.costs, false);
 });
 
 test('不正な材料式や枚数0の見積は保存されない', () => {
