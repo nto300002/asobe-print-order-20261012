@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defaultEstimateSettings } from '../lib/estimate.mjs';
+
+const settings = () => ({ ...defaultEstimateSettings(), bodies: [{ id: 'b1', name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '' }] });
+const input = (quantity = 2) => ({ bodyId: 'b1', quantity, colors: 1, locations: 1, plates: 1, plateMinutes: 15 });
+
+test('シートの2枚の例と同じ売上・原価・粗利・時給を算出する', () => {
+  const result = calculateEstimate(input(), settings());
+  assert.equal(result.sales.body, 1760);
+  assert.equal(result.sales.plate, 6000);
+  assert.equal(result.sales.print, 1000);
+  assert.equal(result.sales.total, 8760);
+  assert.equal(result.costs.total, 5198);
+  assert.equal(result.grossProfit, 3562);
+  assert.ok(Math.abs(result.work.personHours - 2.183333333333333) < 1e-9);
+  assert.equal(Math.floor(result.hourlyProfit), 1631);
+  assert.equal(result.target.met, true);
+  assert.equal(result.target.shortfallPerItemYen, 0);
+});
+
+test('段階料金は開始枚数以下で最大の段階を選ぶ', () => {
+  const s = settings();
+  s.printTiers = [{ from: 1, yen: 700 }, { from: 10, yen: 600 }, { from: 30, yen: 400 }, { from: 50, yen: 300 }];
+  assert.equal(calculateEstimate(input(9), s).sales.printUnitYen, 700);
+  assert.equal(calculateEstimate(input(12), s).sales.printUnitYen, 600);
+  assert.equal(calculateEstimate(input(30), s).sales.printUnitYen, 400);
+  s.printTiers[1].from = 1;
+  assert.throws(() => calculateEstimate(input(12), s), /開始枚数/);
+});
+
+test('ミス率は切り上げ、ボディとインクだけ刷り直し分に加算する', () => {
+  const s = settings(); s.mistakeRate = 0.1;
+  const result = calculateEstimate(input(12), s);
+  assert.equal(result.reprints, 2);
+  assert.equal(result.costs.body, 441 * 14);
+  assert.equal(result.costs.ink, 30 * 14);
+  assert.equal(result.costs.opp, 10 * 12);
+  assert.equal(result.mistakeLossYen, 2 * (441 + 30));
+});
+
+test('材料式を任意に入力できるが、コード実行や未定義変数は許さない', () => {
+  assert.equal(evaluateMaterialFormula('単価 * (枚数 + 刷り直し枚数) * 色数 * 箇所数', { 単価: 30, 枚数: 12, 刷り直し枚数: 2, 色数: 2, 箇所数: 1, 版数: 2 }), 840);
+  assert.equal(evaluateMaterialFormula('単価 * 版数', { 単価: 100, 枚数: 12, 刷り直し枚数: 0, 色数: 1, 箇所数: 1, 版数: 2 }), 200);
+  assert.throws(() => evaluateMaterialFormula('fetch("/api/state")', { 単価: 1 }), /数式/);
+  assert.throws(() => evaluateMaterialFormula('単価 / 0', { 単価: 1 }), /0で割/);
+  assert.throws(() => evaluateMaterialFormula('未定義 * 2', { 単価: 1 }), /未定義/);
+});
+
+test('独自材料式は原価に一度だけ加算し、設定変更で新しい結果になる', () => {
+  const s = settings();
+  s.materials.push({ id: 'extra', name: '追加紙', unitYen: 15, formula: '単価 * 枚数', memo: '' });
+  assert.equal(calculateEstimate(input(), s).costs.total, 5228);
+  s.materials.at(-1).unitYen = 20;
+  assert.equal(calculateEstimate(input(), s).costs.total, 5238);
+});
+
+test('選択した定型セットの明細は見積原価へ一度だけ加算する', () => {
+  const result = calculateEstimate({ ...input(), extraLines: [{ name: '特別資材', amountYen: 50, memo: '予備' }] }, settings());
+  assert.equal(result.costs.total, 5248);
+  assert.equal(result.costs.extra, 50);
+});
+
+test('職員補助人時はスタッフ人時に足す', () => {
+  const actual = calculateActualHourly({ grossProfitYen: 3562, work: [{ minutes: 60, staffCount: 3 }], assistance: [{ minutes: 30, people: 1 }], targetHourlyYen: 1000 });
+  assert.equal(actual.staffHours, 3);
+  assert.equal(actual.assistanceHours, 0.5);
+  assert.equal(actual.personHours, 3.5);
+  assert.equal(actual.hourlyYen, 3562 / 3.5);
+  assert.equal(actual.met, true);
+  assert.equal(calculateActualHourly({ grossProfitYen: 1, work: [], assistance: [], targetHourlyYen: 1000 }).hourlyYen, null);
+});
+
+test('サイズ調整・プリント・プレスは実測分数を見積時間に採用できる', () => {
+  const result = calculateEstimate({ ...input(), adjustmentMinutes: 12, printMinutes: 8, pressMinutes: 20 }, settings());
+  assert.equal(result.work.adjustmentMinutes, 12);
+  assert.equal(result.work.printMinutes, 8);
+  assert.equal(result.work.pressMinutes, 20);
+  assert.equal(result.work.personHours, (12 + 8 + 20) / 60 * 4 + 15 / 60);
+});
+
+test('枚数0や負数は見積を確定できない', () => {
+  assert.throws(() => calculateEstimate(input(0), settings()), /枚数/);
+  assert.throws(() => calculateEstimate({ ...input(), colors: -1 }, settings()), /色数/);
+});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAction, emptyState, filterOrders, completedForOrder } from '../lib/actions.mjs';
+import { applyAction, emptyState, filterOrders, completedForOrder, assistanceDuration } from '../lib/actions.mjs';
+import { calculateEstimate } from '../lib/estimate.mjs';
 
 const order = {
   id: 'o1', customerName: '顧客A', content: 'Tシャツ', printMethod: 'シルク',
@@ -71,6 +72,11 @@ test('素材セットの削除は対象セットだけを消し適用済みオ�
   assert.throws(() => run(state, { type: 'costSet.delete', setId: 'set1' }), /見つかりません/);
 });
 
+test('素材セット明細のメモを保存する', () => {
+  const state = run(emptyState(), { type: 'costSet.save', set: { id: 'set1', name: '標準', lines: [{ id: 'l1', name: '袋', amountYen: 20, memo: '透明' }] } });
+  assert.equal(state.costSets[0].lines[0].memo, '透明');
+});
+
 test('削除したオーダーは一覧対象外になり、作業履歴は残る', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
@@ -137,4 +143,49 @@ test('検索・絞り込み・並べ替えは保存状態を変えない', () =>
   assert.deepEqual(filterOrders(state, { query: '顧客B' }).map((entry) => entry.id), ['o2']);
   assert.deepEqual(filterOrders(state, { status: 'todo' }).map((entry) => entry.id), ['o2', 'o1']);
   assert.deepEqual(state, before);
+});
+
+test('見積を保存し、設定変更後も保存時の金額を維持する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  const settings = { ...state.estimateSettings, bodies: [{ id: 'b1', name: '5001', costYen: 441, saleYen: 880, memo: '' }] };
+  state = run(state, { type: 'estimate.settings.save', settings });
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input: { bodyId: 'b1', quantity: 2, colors: 1, locations: 1, plates: 1, plateMinutes: 15 } });
+  assert.equal(state.orders[0].estimate.result.sales.total, 8760);
+  assert.equal(state.orders[0].estimate.result.costs.total, 5198);
+  assert.equal(state.orders[0].items[0].quantity, 2);
+  state = run(state, { type: 'order.update', orderId: 'o1', order: { ...state.orders[0], content: '修正' } });
+  assert.equal(state.orders[0].estimate.result.sales.total, 8760);
+  state = run(state, { type: 'estimate.settings.save', settings: { ...settings, plateSaleYen: 9000 } });
+  assert.equal(state.orders[0].estimate.result.sales.total, 8760);
+  assert.equal(calculateEstimate(state.orders[0].estimate.input, state.orders[0].estimate.settings).sales.total, 8760);
+});
+
+test('不正な材料式や枚数0の見積は保存されない', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  const settings = { ...state.estimateSettings, bodies: [{ id: 'b1', name: '5001', costYen: 441, saleYen: 880, memo: '' }] };
+  assert.throws(() => run(state, { type: 'estimate.settings.save', settings: { ...settings, materials: [{ id: 'bad', name: 'bad', unitYen: 1, formula: 'window.location' }] } }), /数式/);
+  state = run(state, { type: 'estimate.settings.save', settings });
+  assert.throws(() => run(state, { type: 'estimate.save', orderId: 'o1', input: { bodyId: 'b1', quantity: 0, colors: 1, locations: 1, plates: 1 } }), /枚数/);
+  assert.equal(state.orders[0].estimate, undefined);
+});
+
+test('職員補助タイマーは途中参加と停止を計測し作業時間と分けて保持する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = applyAction(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 3 }, 1000);
+  state = applyAction(state, { type: 'session.assist.start', sessionId: 's1', people: 1 }, 2000);
+  state = applyAction(state, { type: 'session.assist.stop', sessionId: 's1' }, 32000);
+  assert.equal(assistanceDuration(state.sessions[0]), 30000);
+  assert.equal(state.sessions[0].assistanceSegments[0].people, 1);
+  state = applyAction(state, { type: 'session.complete', sessionId: 's1', completedQuantity: 1 }, 62000);
+  assert.equal(state.sessions[0].staffHelp, true);
+});
+
+test('注文の工程タイマーは開始・停止後も累積時間を保持する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = applyAction(state, { type: 'estimate.phase.start', orderId: 'o1', phase: 'print' }, 1000);
+  state = applyAction(state, { type: 'estimate.phase.stop', orderId: 'o1', phase: 'print' }, 61000);
+  assert.equal(state.orders[0].phaseTimers.print.elapsedMs, 60000);
+  state = applyAction(state, { type: 'estimate.phase.start', orderId: 'o1', phase: 'print' }, 120000);
+  state = applyAction(state, { type: 'estimate.phase.stop', orderId: 'o1', phase: 'print' }, 150000);
+  assert.equal(state.orders[0].phaseTimers.print.elapsedMs, 90000);
 });
