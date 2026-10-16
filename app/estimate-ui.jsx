@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { calculateEstimate, defaultEstimateSettings, evaluateMaterialFormula } from '../lib/estimate.mjs';
 import { completedForOrder, sessionDuration, assistanceDuration } from '../lib/actions.mjs';
 import { progress, totalQuantity } from '../lib/domain.mjs';
@@ -40,15 +40,19 @@ export function EstimateSettings({ state, onSend }) {
 }
 
 export function EstimateDetail({ order, state, onNavigate, onSend, onModal, clock }) {
-  const settings = state.estimateSettings || defaultEstimateSettings();
+  const settings = useMemo(() => state.estimateSettings || defaultEstimateSettings(), [state.estimateSettings]);
   const saved = order.estimate;
   const [draft, setDraft] = useState(() => {
     const { setId, extraLines, ...input } = structuredClone(order.orderInput || saved?.input || { bodyId: settings.bodies[0]?.id || '', quantity: totalQuantity(order.items), colors: 1, locations: 1, plates: 1, plateMinutes: 0 });
     return input;
   });
   const [edited, setEdited] = useState(false);
-  const [error, setError] = useState('');
   const [doneValue, setDoneValue] = useState(() => completedForOrder(state, order.id));
+  const sendRef = useRef(onSend);
+  const draftRef = useRef(draft);
+  const savingSignatureRef = useRef('');
+  sendRef.current = onSend;
+  draftRef.current = draft;
   const update = (key, value) => { setDraft((previous) => ({ ...previous, [key]: value })); setEdited(true); };
   const updatePrintTier = (from) => {
     setDraft((previous) => ({ ...previous, printTierFrom: from, printUnitYen: from === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === from)?.yen ?? '' }));
@@ -60,25 +64,37 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   }, [draft, settings]);
   const selectedBody = draft.body?.id === draft.bodyId ? draft.body : settings.bodies.find((body) => body.id === draft.bodyId);
   const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(order.orderInput) === JSON.stringify(saved.input));
+  const draftSignature = JSON.stringify(draft);
+  const savedSignature = saved ? JSON.stringify(saved.input) : '';
   const result = savedMatchesInput && !edited ? saved.result : preview.result;
   const issue = savedMatchesInput && !edited ? '' : preview.error;
+  useEffect(() => {
+    if (savedSignature === draftSignature) {
+      savingSignatureRef.current = '';
+      if (edited) setEdited(false);
+      return;
+    }
+    if (!preview.result || savingSignatureRef.current === draftSignature) return;
+    const timer = setTimeout(async () => {
+      savingSignatureRef.current = draftSignature;
+      const ok = await sendRef.current({ type: 'estimate.save', orderId: order.id, input: JSON.parse(draftSignature) });
+      if (!ok) savingSignatureRef.current = '';
+      if (ok && JSON.stringify(draftRef.current) === draftSignature) setEdited(false);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [order.id, draftSignature, savedSignature, preview.result, edited]);
   const done = completedForOrder(state, order.id);
   const info = progress(totalQuantity(order.items), done);
   const plateSessions = state.sessions.filter((session) => session.orderId === order.id);
   const activeSession = plateSessions.find((session) => session.status !== 'completed');
   const plateMinutes = plateSessions.reduce((sum, session) => sum + sessionDuration(session, clock), 0) / 60000;
   const phases = [['adjustment', 'adjustmentMinutes', 'サイズ調整'], ['print', 'printMinutes', 'プリント'], ['press', 'pressMinutes', 'ヒートプレス〜検品〜梱包']];
-  const save = async () => {
-    if (!preview.result) { setError(preview.error); return; }
-    const ok = await onSend({ type: 'estimate.save', orderId: order.id, input: draft }, { notice: '見積を保存しました' });
-    if (ok) { setEdited(false); setError(''); }
-  };
   const moneyRow = (label, value, strong = false) => <div className={`summary-row ${strong ? 'total' : ''}`}><span>{label}</span><b>{yen(value)}</b></div>;
   return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
-    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>{activeSession ? '作業タイマーを開く' : '＋ 作業をする'}</button></div><p>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</p></div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button><button className="button primary" disabled={!preview.result} onClick={save}>見積を保存</button></div></div>
-    {savedMatchesInput && !edited && <p className="estimate-saved">保存済み見積 · 設定変更前の金額を保持しています</p>}
-    {saved && !savedMatchesInput && <p className="estimate-saved">注文内容が変更されています。見積を確認して保存してください。</p>}
-    {(error || issue) && <p className="error-text" role="alert">{error || issue}</p>}
+    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>{activeSession ? '作業タイマーを開く' : '＋ 作業をする'}</button></div><p>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</p></div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
+    {saved && savedSignature === draftSignature && !edited && <p className="estimate-saved">見積は自動保存されています · 設定変更前の金額を保持しています</p>}
+    {preview.result && savedSignature !== draftSignature && <p className="estimate-saved" role="status">見積を自動保存しています…</p>}
+    {issue && <p className="error-text" role="alert">{issue}</p>}
     <div className="estimate-layout"><aside className="estimate-left">
       <section className="panel"><p className="eyebrow">ORDER DETAILS</p><h2>基本情報</h2><div className="summary-row"><span>顧客名</span><b>{order.customerName}</b></div><div className="summary-row"><span>内容</span><b>{order.content || '—'}</b></div><div className="summary-row"><span>プリント方法</span><b>{order.printMethod || '—'}</b></div><div className="summary-row"><span>納期</span><b>{order.dueDate || '—'}</b></div><div className="summary-row"><span>引き渡し日</span><b>{order.handoffDate || '—'}</b></div></section>
       <section className="panel"><p className="eyebrow">ORDER INPUT</p><h2>注文内容</h2><div className="estimate-stack">
