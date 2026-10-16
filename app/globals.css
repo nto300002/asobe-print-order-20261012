@@ -39,6 +39,9 @@
 .row-actions button:hover{background:#ededeb}
 .row-actions .delete-action{color:#a23838;border-color:#d8b6b6}
 .row-actions .delete-action:hover{background:#fff0ee;border-color:#a23838}
+.delete-history-choice{padding:12px 14px;border:1px solid #dce6dc;border-radius:8px;cursor:pointer;transition:background .15s,border-color .15s}
+.delete-history-choice.selected{background:#fff0ee;border-color:#b83a3a;color:#922b2b;font-weight:800}
+.delete-history-choice input{width:18px;height:18px;flex:none;cursor:pointer}
 .status,.status.doing,.status.done{background:#ededeb;color:#333;border:1px solid #b9b9b9}
 .status.doing{background:#fff;border-style:dashed}
 .status.done{background:#252525;color:#fff;border-color:#252525}

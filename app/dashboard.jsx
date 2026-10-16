@@ -122,9 +122,12 @@ export default function Dashboard() {
           <p className="eyebrow">オーダーの削除</p>
           <h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2>
           <p className="muted">オーダーを一覧から除外します。関連する作業記録は {state.sessions.filter((entry) => entry.orderId === modal.orderId).length} 件あります。</p>
-          <label className="checkbox"><input type="checkbox" checked={Boolean(modal.deleteHistory)} onChange={(e) => setModal((current) => ({ ...current, deleteHistory: e.target.checked }))} /> 関連する制作履歴も削除する</label>
-          <p className="muted">{modal.deleteHistory ? 'このオーダーの制作履歴と進行中・停止中の作業も削除します。' : '制作履歴と進行中・停止中の作業は残します。'}</p>
-          <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId, deleteHistory: Boolean(modal.deleteHistory) }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>削除する</button></div>
+          <label className={`checkbox delete-history-choice${modal.deleteHistory ? ' selected' : ''}`}>
+            <input type="checkbox" checked={Boolean(modal.deleteHistory)} onChange={(e) => setModal((current) => ({ ...current, deleteHistory: e.target.checked }))} />
+            <span>関連する制作履歴も削除する</span>
+          </label>
+          <p className="muted" role="status">{modal.deleteHistory ? '選択中：このオーダーの制作履歴と進行中・停止中の作業も削除します。' : '制作履歴と進行中・停止中の作業は残します。'}</p>
+          <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId, deleteHistory: Boolean(modal.deleteHistory) }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>{modal.deleteHistory ? 'オーダーと制作履歴を削除する' : 'オーダーを削除する'}</button></div>
         </div>}
         {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
         {modal.type === 'deleteRecord' && <div>
