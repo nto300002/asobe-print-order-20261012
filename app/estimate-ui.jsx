@@ -48,6 +48,7 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   });
   const [edited, setEdited] = useState(false);
   const [doneValue, setDoneValue] = useState(() => completedForOrder(state, order.id));
+  const [editingProgress, setEditingProgress] = useState(false);
   const sendRef = useRef(onSend);
   const draftRef = useRef(draft);
   const savingSignatureRef = useRef('');
@@ -85,13 +86,19 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   }, [order.id, draftSignature, savedSignature, preview.result, edited]);
   const done = completedForOrder(state, order.id);
   const info = progress(totalQuantity(order.items), done);
+  const total = totalQuantity(order.items);
+  const saveProgress = async (event) => {
+    event.preventDefault();
+    const ok = await onSend({ type: 'order.progress', orderId: order.id, completed: doneValue }, { notice: '進捗を更新しました' });
+    if (ok) setEditingProgress(false);
+  };
   const plateSessions = state.sessions.filter((session) => session.orderId === order.id);
   const activeSession = plateSessions.find((session) => session.status !== 'completed');
   const plateMinutes = plateSessions.reduce((sum, session) => sum + sessionDuration(session, clock), 0) / 60000;
   const phases = [['adjustment', 'adjustmentMinutes', 'サイズ調整'], ['print', 'printMinutes', 'プリント'], ['press', 'pressMinutes', 'ヒートプレス〜検品〜梱包']];
   const moneyRow = (label, value, strong = false) => <div className={`summary-row ${strong ? 'total' : ''}`}><span>{label}</span><b>{yen(value)}</b></div>;
   return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
-    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>{activeSession ? '作業タイマーを開く' : '＋ 作業をする'}</button></div><p>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</p></div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
+    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>{activeSession ? '作業タイマーを開く' : '＋ 作業をする'}</button></div><div className="estimate-progress-line"><span>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</span><button type="button" className="estimate-progress-edit" onClick={() => { setDoneValue(done); setEditingProgress(true); }}>Edit</button></div>{editingProgress && <form className="estimate-progress-form" onSubmit={saveProgress}><label htmlFor="estimate-completed">完了枚数</label><input id="estimate-completed" type="number" min="0" max={total} step="1" required value={doneValue} onChange={(e) => setDoneValue(e.target.value)} /><span>/ {total} 枚</span><button type="submit" className="button">保存</button><button type="button" className="button" onClick={() => setEditingProgress(false)}>キャンセル</button></form>}</div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
     {saved && savedSignature === draftSignature && !edited && <p className="estimate-saved">見積は自動保存されています · 設定変更前の金額を保持しています</p>}
     {preview.result && savedSignature !== draftSignature && <p className="estimate-saved" role="status">見積を自動保存しています…</p>}
     {issue && <p className="error-text" role="alert">{issue}</p>}
@@ -107,7 +114,6 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
         {field('プリント単価（円）', <input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={draft.printUnitYen ?? ''} onChange={(e) => update('printUnitYen', e.target.value)} />)}
         {selectedBody && <div className="estimate-body-summary"><div className="summary-row"><span>ボディ仕入れ単価</span><b>{yen(selectedBody.costYen)}</b></div><div className="summary-row"><span>ボディ販売単価</span><b>{yen(selectedBody.saleYen)}</b></div>{selectedBody.memo && <small className="cell-sub">{selectedBody.memo}</small>}</div>}
       </div></section>
-      <section className="panel"><p className="eyebrow">PROGRESS</p><h2>進捗を修正</h2><div className="inline-input"><input type="number" min="0" max={totalQuantity(order.items)} value={doneValue} onChange={(e) => setDoneValue(e.target.value)} /><span>/ {totalQuantity(order.items)} 枚</span></div><button className="button full" onClick={() => onSend({ type: 'order.progress', orderId: order.id, completed: doneValue })}>進捗を保存</button></section>
     </aside><div className="estimate-main">
       <section className="panel"><p className="eyebrow">SALES</p><h2>売上</h2>{result ? <>{moneyRow('ボディ売上', result.sales.body)}{moneyRow('製版代', result.sales.plate)}{moneyRow('プリント単価', result.sales.printUnitYen)}{moneyRow('プリント代', result.sales.print)}{moneyRow('売上合計', result.sales.total, true)}</> : <p className="muted">注文内容とボディを入力してください。</p>}</section>
       {result && <><section className="panel"><p className="eyebrow">COST</p><h2>原価</h2><p className="muted">ミスで刷り直す枚数: {result.reprints}枚</p>{moneyRow('ボディ仕入れ', result.costs.body)}{result.costs.materials.map((material, i) => <div key={i}>{moneyRow(material.name, material.yen)}</div>)}{savedMatchesInput && !edited && result.costs.extraLines?.map((line, i) => <div key={i}>{moneyRow(line.name, line.amountYen)}</div>)}{moneyRow('原価合計', result.costs.total, true)}</section>

@@ -91,6 +91,12 @@ footer{border-top-color:#bdbdbb;color:#666}
 .estimate-layout .summary-row b{white-space:nowrap}
 .estimate-layout .summary-note{margin:18px 0 7px}
 .estimate-title-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.estimate-title-row h1{margin:0}
+.estimate-progress-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;color:#666;font-size:13px}
+.estimate-progress-edit{border:0;background:none;color:#262626;padding:3px 5px;font-size:12px;font-weight:800;text-decoration:underline;text-underline-offset:2px}
+.estimate-progress-edit:hover{color:#555}
+.estimate-progress-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:#555}
+.estimate-progress-form input{width:82px;min-height:40px;padding:9px 10px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#171717}
+.estimate-progress-form .button{min-height:40px}
 .estimate-layout{margin-bottom:105px}
 .estimate-target{position:fixed;bottom:0;left:0;right:0;background:#1e1e1e;color:#fff;padding:14px clamp(22px,5vw,80px);box-shadow:0 -4px 14px rgba(0,0,0,.14);z-index:25}
 .estimate-target-inner{width:min(1240px,100%);margin:auto;display:flex;align-items:center;gap:clamp(18px,4vw,60px);flex-wrap:wrap}
