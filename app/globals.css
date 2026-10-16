@@ -92,8 +92,9 @@ footer{border-top-color:#bdbdbb;color:#666}
 .estimate-layout .summary-note{margin:18px 0 7px}
 .estimate-title-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.estimate-title-row h1{margin:0}
 .estimate-progress-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;color:#666;font-size:13px}
-.estimate-progress-edit{border:0;background:none;color:#262626;padding:3px 5px;font-size:12px;font-weight:800;text-decoration:underline;text-underline-offset:2px}
-.estimate-progress-edit:hover{color:#555}
+.estimate-progress-edit{border:1px solid #1e1e1e;background:#1e1e1e;color:#fff;border-radius:8px;padding:7px 13px;min-height:32px;font-size:12px;font-weight:800;line-height:1.2}
+.estimate-progress-edit:hover{background:#424242;border-color:#424242}
+.estimate-progress-edit:focus-visible{outline:3px solid #a7bbaa;outline-offset:2px}
 .estimate-progress-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:#555}
 .estimate-progress-form input{width:82px;min-height:40px;padding:9px 10px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#171717}
 .estimate-progress-form .button{min-height:40px}
