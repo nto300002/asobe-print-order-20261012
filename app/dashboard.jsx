@@ -122,7 +122,7 @@ export default function Dashboard() {
           <p className="eyebrow">オーダーの削除</p>
           <h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2>
           <p className="muted">オーダーを一覧から除外します。関連する作業記録は {state.sessions.filter((entry) => entry.orderId === modal.orderId).length} 件あります。</p>
-          <label className="checkbox"><input type="checkbox" checked={Boolean(modal.deleteHistory)} disabled={!state.sessions.some((entry) => entry.orderId === modal.orderId)} onChange={(e) => setModal({ ...modal, deleteHistory: e.target.checked })} /> 関連する制作履歴も削除する</label>
+          <label className="checkbox"><input type="checkbox" checked={Boolean(modal.deleteHistory)} onChange={(e) => setModal((current) => ({ ...current, deleteHistory: e.target.checked }))} /> 関連する制作履歴も削除する</label>
           <p className="muted">{modal.deleteHistory ? 'このオーダーの制作履歴と進行中・停止中の作業も削除します。' : '制作履歴と進行中・停止中の作業は残します。'}</p>
           <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId, deleteHistory: Boolean(modal.deleteHistory) }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>削除する</button></div>
         </div>}
