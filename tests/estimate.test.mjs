@@ -5,6 +5,22 @@ import { calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defa
 const settings = () => ({ ...defaultEstimateSettings(), bodies: [{ id: 'b1', name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '' }] });
 const input = (quantity = 2) => ({ bodyId: 'b1', quantity, colors: 1, locations: 1, plates: 1, plateMinutes: 15 });
 
+test('よく使うボディの初期値は指定された8種類で、見積にも使える', () => {
+  const defaults = defaultEstimateSettings();
+  assert.deepEqual(defaults.bodies.map(({ name, costYen, saleYen, memo }) => ({ name, costYen, saleYen, memo })), [
+    { name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '参考上代×35%' },
+    { name: '5001 カラー S〜XL', costYen: 476, saleYen: 880, memo: '参考上代×35%' },
+    { name: '5001 白 XXL以上', costYen: 553, saleYen: 1100, memo: '参考上代×35%' },
+    { name: '5001 カラー XXL以上', costYen: 627, saleYen: 1100, memo: '参考上代×35%' },
+    { name: 'ドライTシャツ', costYen: 312, saleYen: 770, memo: '参考上代×35%' },
+    { name: 'ヘビーウェイト', costYen: 800, saleYen: 1100, memo: '仕入れ値は仮' },
+    { name: 'パーカー・スウェット', costYen: 1782, saleYen: 2200, memo: '5618-01 S〜XL 実際の卸価格' },
+    { name: '持ち込み（ボディなし）', costYen: 0, saleYen: 0, memo: '' },
+  ]);
+  assert.equal(new Set(defaults.bodies.map(({ id }) => id)).size, 8);
+  assert.equal(calculateEstimate({ ...input(), bodyId: defaults.bodies[0].id }, defaults).sales.body, 1760);
+});
+
 test('シートの2枚の例と同じ売上・原価・粗利・時給を算出する', () => {
   const result = calculateEstimate(input(), settings());
   assert.equal(result.sales.body, 1760);
