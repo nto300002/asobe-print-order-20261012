@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions } from '../lib/actions.mjs';
 import { EstimateDetail, EstimateSettings } from './estimate-ui.jsx';
-import { calculateActualHourly, defaultEstimateSettings } from '../lib/estimate.mjs';
+import { defaultEstimateSettings } from '../lib/estimate.mjs';
+import { getOrderHourlyPerformance } from '../lib/performance.mjs';
 
 const yen = (value) => {
   const amount = Math.trunc(Number(value || 0));
@@ -294,24 +295,19 @@ function Records({ state, onModal }) {
   const sumSheets = sessions.reduce((sum, session) => sum + session.completedQuantity, 0);
   const sumMs = sessions.reduce((sum, session) => sum + sessionDuration(session), 0);
   const selectedOrder = orders.find((entry) => entry.id === selected);
-  const unknownAssistance = sessions.some((session) => session.staffHelp && !session.assistanceSegments?.length);
-  const phaseWork = selectedOrder?.estimate ? ['adjustmentMinutes', 'printMinutes', 'pressMinutes']
-    .filter((key) => selectedOrder.estimate.input[key] != null && selectedOrder.estimate.input[key] !== '')
-    .map((key) => ({ minutes: Number(selectedOrder.estimate.input[key]), staffCount: Number(selectedOrder.estimate.settings.workers) })) : [];
-  const actual = selectedOrder?.estimate && !unknownAssistance ? calculateActualHourly({
-    grossProfitYen: selectedOrder.estimate.result.grossProfit,
-    work: [...sessions.map((session) => ({ minutes: sessionDuration(session) / 60000, staffCount: session.people })), ...phaseWork],
-    assistance: sessions.flatMap((session) => (session.assistanceSegments || []).map((segment) => ({ minutes: ((segment.endedAt ?? Date.now()) - segment.startedAt) / 60000, people: segment.people }))),
-    targetHourlyYen: selectedOrder.estimate.settings.targetHourlyYen,
-  }) : null;
+  const hourlyByOrder = new Map(orders.map((order) => [order.id, getOrderHourlyPerformance(order, state.sessions)]));
+  const selectedPerformance = selectedOrder && hourlyByOrder.get(selectedOrder.id);
+  const actual = selectedPerformance?.actual;
   return <><PageHeading eyebrow="WORK LOG" title="制作実績" description="オーダーごとの作業を確認し、必要に応じて記録を修正します。" />
     <div className="filters"><select aria-label="オーダーで絞り込み" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">すべてのオーダー</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.customerName} · {order.content}</option>)}</select><span>{sessions.length} 件の記録</span></div>
-    {selectedOrder?.estimate && <section className="panel"><p className="eyebrow">HOURLY PERFORMANCE</p><h2>目標時給との比較</h2>{unknownAssistance ? <p className="muted">旧記録の職員補助時間が不明です。時給を算出できません。</p> : <><p className="muted">見積粗利を実績人時で割った参考値です。実際の材料費・請求額の変更は含みません。</p><div className="record-summary"><div><small>作業スタッフ人時</small><b>{actual.staffHours.toFixed(2)} 人時</b></div><div><small>職員補助人時</small><b>{actual.assistanceHours.toFixed(2)} 人時</b></div><div><small>合計人時</small><b>{actual.personHours.toFixed(2)} 人時</b></div><div><small>1人1時間あたり粗利</small><b>{actual.hourlyYen == null ? '—' : yen(actual.hourlyYen)}</b></div><div><small>目標時給</small><b>{yen(selectedOrder.estimate.settings.targetHourlyYen)}</b></div><div><small>判定</small><b>{actual.met == null ? '未算出' : actual.met ? '達成' : '未達'}</b></div></div></>}</section>}
+    {selectedOrder?.estimate && <section className="panel"><p className="eyebrow">HOURLY PERFORMANCE</p><h2>目標時給との比較</h2>{!actual ? <p className="muted">{selectedPerformance.reason}のため時給を算出できません。</p> : <><p className="muted">見積粗利を実績人時で割った参考値です。実際の材料費・請求額の変更は含みません。</p><div className="record-summary"><div><small>作業スタッフ人時</small><b>{actual.staffHours.toFixed(2)} 人時</b></div><div><small>職員補助人時</small><b>{actual.assistanceHours.toFixed(2)} 人時</b></div><div><small>合計人時</small><b>{actual.personHours.toFixed(2)} 人時</b></div><div><small>1人1時間あたり粗利</small><b>{actual.hourlyYen == null ? '—' : yen(actual.hourlyYen)}</b></div><div><small>目標時給</small><b>{yen(selectedOrder.estimate.settings.targetHourlyYen)}</b></div><div><small>判定</small><b>{actual.met == null ? '未算出' : actual.met ? '達成' : '未達'}</b></div></div></>}</section>}
     <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div><div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div><div><small>1時間あたり</small><b>{sheetsPerHour(sumSheets, sumMs) ?? '—'} 枚</b></div></div>
-    <section className="panel"><div className="table-scroll"><table className="data-table"><thead><tr><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>作業スタッフ</th><th>職員補助</th><th>1時間あたり枚数</th><th>メモ</th><th>確認状態</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
+    <section className="panel"><p className="muted">目標時給の判定は、注文ごとの見積粗利と制作実績全体の人時から計算した参考値です。</p><div className="table-scroll"><table className="data-table"><thead><tr><th>目標時給達成</th><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>作業スタッフ</th><th>職員補助</th><th>1時間あたり枚数</th><th>確認状態</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
       const order = state.orders.find((entry) => entry.id === session.orderId);
       const ms = sessionDuration(session);
-      return <tr key={session.id}><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td>{session.memo || '—'}</td><td><span className={session.reviewedAt ? 'record-reviewed' : 'record-unreviewed'}>{session.reviewedAt ? '確認済み' : '未確認'}</span></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
+      const performance = hourlyByOrder.get(session.orderId);
+      const met = performance?.actual?.met;
+      return <tr key={session.id}><td><span className={`record-target ${met == null ? 'unknown' : met ? 'met' : 'unmet'}`} title={performance?.reason || '注文全体の見積粗利と実績人時による判定'}>{met == null ? '未算出' : met ? '達成' : '未達'}</span></td><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td><span className={session.reviewedAt ? 'record-reviewed' : 'record-unreviewed'}>{session.reviewedAt ? '確認済み' : '未確認'}</span></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
     })}</tbody></table>{sessions.length === 0 && <Empty message="制作実績はまだありません。" />}</div></section></>;
 }
 
