@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAction, emptyState, filterOrders, completedForOrder, assistanceDuration } from '../lib/actions.mjs';
+import { applyAction, emptyState, filterOrders, completedForOrder, assistanceDuration, unreviewedSessions } from '../lib/actions.mjs';
 import { calculateEstimate } from '../lib/estimate.mjs';
 
 const order = {
@@ -67,6 +67,30 @@ test('作業完了で進捗を加算し、超過なら状態を変えない', ()
   state = run(state, { type: 'session.start', id: 's2', orderId: 'o1', people: 1 });
   assert.throws(() => run(state, { type: 'session.complete', sessionId: 's2', completedQuantity: 3 }), /総枚数を超えています/);
   assert.equal(state.sessions[1].status, 'running');
+});
+
+test('完了した制作実績は詳細確認まで未確認として数え、確認日時を保存する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });
+  assert.equal(unreviewedSessions(state).length, 0);
+  assert.throws(() => run(state, { type: 'session.review', sessionId: 's1' }), /完了した作業だけ確認/);
+  state = run(state, { type: 'session.complete', sessionId: 's1', completedQuantity: 2 });
+  assert.deepEqual(unreviewedSessions(state).map((entry) => entry.id), ['s1']);
+  state = applyAction(state, { type: 'session.review', sessionId: 's1' }, 2000);
+  assert.equal(state.sessions[0].reviewedAt, 2000);
+  assert.equal(unreviewedSessions(state).length, 0);
+  state = run(state, { type: 'session.update', sessionId: 's1', completedQuantity: 2, people: 1, memo: '確認後の修正' });
+  assert.equal(state.sessions[0].reviewedAt, 2000);
+});
+
+test('確認日時のない既存の制作実績も未確認として扱い、削除後は数えない', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'session.start', id: 'legacy', orderId: 'o1', people: 1 });
+  state = run(state, { type: 'session.complete', sessionId: 'legacy', completedQuantity: 0 });
+  delete state.sessions[0].reviewedAt;
+  assert.equal(unreviewedSessions(state).length, 1);
+  state = run(state, { type: 'session.delete', sessionId: 'legacy' });
+  assert.equal(unreviewedSessions(state).length, 0);
 });
 
 test('定型入力セットの操作を受け付けず、既存オーダーの原価は維持する', () => {

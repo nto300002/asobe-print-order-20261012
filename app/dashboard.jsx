@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
-import { assistanceDuration, completedForOrder, filterOrders, sessionDuration } from '../lib/actions.mjs';
+import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions } from '../lib/actions.mjs';
 import { EstimateDetail, EstimateSettings } from './estimate-ui.jsx';
 import { calculateActualHourly, defaultEstimateSettings } from '../lib/estimate.mjs';
 
@@ -76,6 +76,7 @@ export default function Dashboard() {
   const state = snapshot?.state;
   const openOrders = state?.orders.filter((order) => !order.deletedAt) || [];
   const active = state?.sessions.filter((session) => session.status !== 'completed') || [];
+  const unreviewed = state ? unreviewedSessions(state) : [];
   const idMatch = path.match(/^\/orders\/([^/]+)(?:\/(edit))?$/);
   const order = idMatch && idMatch[1] !== 'new' ? state?.orders.find((entry) => entry.id === idMatch[1] && !entry.deletedAt) : null;
   const section = path === '/' ? 'home' : path === '/orders' ? 'orders' : path === '/orders/new' ? 'new' : path === '/records' ? 'records' : path === '/estimate-settings' ? 'estimate-settings' : idMatch?.[2] ? 'edit' : idMatch ? 'detail' : 'home';
@@ -96,6 +97,7 @@ export default function Dashboard() {
           <span className={session.status === 'running' ? 'live-dot' : 'pause-dot'} />{linked?.customerName || '削除済みオーダー'} <b>{prettyTime(sessionDuration(session, clock))}</b><small>{session.status === 'paused' ? '停止中' : '作業中'}</small>
         </button>;
       })}</div>}
+      {unreviewed.length > 0 && <div className="review-alert" role="alert"><span>未確認の制作実績があります（{unreviewed.length}件）</span><button onClick={() => router.push('/records')}>制作実績を確認 →</button></div>}
       <main className="page">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')}>閉じる</button></div>}
         {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
@@ -131,6 +133,7 @@ export default function Dashboard() {
           <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId, deleteHistory: Boolean(modal.deleteHistory) }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>{modal.deleteHistory ? 'オーダーと制作履歴を削除する' : 'オーダーを削除する'}</button></div>
         </div>}
         {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
+        {modal.type === 'recordDetail' && <RecordDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((session) => session.id === modal.sessionId)?.orderId)} onClose={() => setModal(null)} onReview={async () => { if (await send({ type: 'session.review', sessionId: modal.sessionId }, { notice: '制作実績を確認済みにしました' })) setModal(null); }} />}
         {modal.type === 'deleteRecord' && <div>
           <p className="eyebrow">制作実績の削除</p>
           <h2>この制作履歴を削除しますか？</h2>
@@ -305,10 +308,10 @@ function Records({ state, onModal }) {
     <div className="filters"><select aria-label="オーダーで絞り込み" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">すべてのオーダー</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.customerName} · {order.content}</option>)}</select><span>{sessions.length} 件の記録</span></div>
     {selectedOrder?.estimate && <section className="panel"><p className="eyebrow">HOURLY PERFORMANCE</p><h2>目標時給との比較</h2>{unknownAssistance ? <p className="muted">旧記録の職員補助時間が不明です。時給を算出できません。</p> : <><p className="muted">見積粗利を実績人時で割った参考値です。実際の材料費・請求額の変更は含みません。</p><div className="record-summary"><div><small>作業スタッフ人時</small><b>{actual.staffHours.toFixed(2)} 人時</b></div><div><small>職員補助人時</small><b>{actual.assistanceHours.toFixed(2)} 人時</b></div><div><small>合計人時</small><b>{actual.personHours.toFixed(2)} 人時</b></div><div><small>1人1時間あたり粗利</small><b>{actual.hourlyYen == null ? '—' : yen(actual.hourlyYen)}</b></div><div><small>目標時給</small><b>{yen(selectedOrder.estimate.settings.targetHourlyYen)}</b></div><div><small>判定</small><b>{actual.met == null ? '未算出' : actual.met ? '達成' : '未達'}</b></div></div></>}</section>}
     <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div><div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div><div><small>1時間あたり</small><b>{sheetsPerHour(sumSheets, sumMs) ?? '—'} 枚</b></div></div>
-    <section className="panel"><div className="table-scroll"><table className="data-table"><thead><tr><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>作業スタッフ</th><th>職員補助</th><th>1時間あたり枚数</th><th>メモ</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
+    <section className="panel"><div className="table-scroll"><table className="data-table"><thead><tr><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>作業スタッフ</th><th>職員補助</th><th>1時間あたり枚数</th><th>メモ</th><th>確認状態</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
       const order = state.orders.find((entry) => entry.id === session.orderId);
       const ms = sessionDuration(session);
-      return <tr key={session.id}><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td>{session.memo || '—'}</td><td><div className="row-actions"><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
+      return <tr key={session.id}><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td>{session.memo || '—'}</td><td><span className={session.reviewedAt ? 'record-reviewed' : 'record-unreviewed'}>{session.reviewedAt ? '確認済み' : '未確認'}</span></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
     })}</tbody></table>{sessions.length === 0 && <Empty message="制作実績はまだありません。" />}</div></section></>;
 }
 
@@ -337,4 +340,10 @@ function RecordEditor({ session, onClose, onSave }) {
   const [memo, setMemo] = useState(session?.memo ?? '');
   if (!session) return null;
   return <><p className="eyebrow">EDIT WORK LOG</p><h2>制作実績を修正</h2><div className="form-grid"><Field label="印刷枚数"><input type="number" min="0" value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="作業時間（h）"><input type="number" min="0" step="0.1" value={hours} onChange={(e) => setHours(e.target.value)} /></Field><Field label="人数"><input type="number" min="1" value={people} onChange={(e) => setPeople(e.target.value)} /></Field></div><label className="checkbox"><input type="checkbox" checked={staffHelp} onChange={(e) => setStaffHelp(e.target.checked)} /> 職員補助あり</label><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" onClick={() => onSave({ completedQuantity: count, durationOverrideMs: Number(hours) * 3_600_000, people, staffHelp, memo })}>修正を保存</button></div></>;
+}
+
+function RecordDetail({ session, order, onClose, onReview }) {
+  if (!session) return null;
+  const duration = sessionDuration(session);
+  return <><p className="eyebrow">WORK LOG DETAIL</p><h2>制作実績の詳細</h2><div className="record-detail"><div><span>顧客名</span><strong>{order?.customerName || '削除済みオーダー'}</strong></div><div><span>作業完了日</span><strong>{asDate(session.completedAt)}</strong></div><div><span>印刷枚数</span><strong>{session.completedQuantity} 枚</strong></div><div><span>作業時間</span><strong>{prettyTime(duration)}</strong></div><div><span>作業スタッフ</span><strong>{session.people} 人</strong></div><div><span>職員補助</span><strong>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)} 分` : session.staffHelp ? '時間未記録' : 'なし'}</strong></div><div><span>1時間あたりの枚数</span><strong>{sheetsPerHour(session.completedQuantity, duration) ?? '—'} 枚</strong></div><div><span>メモ</span><strong>{session.memo || '—'}</strong></div></div><div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button>{!session.reviewedAt && <button className="button primary" onClick={onReview}>確認済みにする</button>}</div></>;
 }
