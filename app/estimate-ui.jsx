@@ -81,6 +81,7 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
         {field('色数', <input type="number" min="1" value={draft.colors} onChange={(e) => update('colors', e.target.value)} />)}
         {field('プリント箇所数', <input type="number" min="1" value={draft.locations} onChange={(e) => update('locations', e.target.value)} />)}
         {field('版数', <input type="number" min="1" value={draft.plates} onChange={(e) => update('plates', e.target.value)} />)}
+        {field('プリント単価の段階', <select value={draft.printTierFrom ?? ''} onChange={(e) => update('printTierFrom', e.target.value)}><option value="">枚数から自動選択</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select>)}
       </div></section>
       <section className="panel"><p className="eyebrow">WORK TIME</p><h2>かかった時間</h2><p className="muted">進行中の作業タイマーは製版時間です。残りの工程は分数入力かタイマーの値を選べます。</p>{field('製版（分）', <input type="number" min="0" step="0.1" value={draft.plateMinutes} onChange={(e) => update('plateMinutes', e.target.value)} />)}<button className="button full" onClick={() => update('plateMinutes', Math.round(plateMinutes * 10) / 10)}>製版タイマー {plateMinutes.toFixed(1)}分を反映</button>{activeSession && <div className="summary-row"><span>職員補助</span><b>{(assistanceDuration(activeSession, clock) / 60000).toFixed(1)} 分</b></div>}{phases.map(([phase, key, label]) => {
         const timer = order.phaseTimers?.[phase];
