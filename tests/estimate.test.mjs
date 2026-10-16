@@ -21,6 +21,21 @@ test('よく使うボディの初期値は指定された8種類で、見積に�
   assert.equal(calculateEstimate({ ...input(), bodyId: defaults.bodies[0].id }, defaults).sales.body, 1760);
 });
 
+test('注文ごとの自由入力ボディ・プリント単価・材料を見積に反映する', () => {
+  const result = calculateEstimate({
+    ...input(), bodyId: 'custom',
+    body: { id: 'custom', name: '自由入力', costYen: 200, saleYen: 600, memo: '個別注文' },
+    printUnitYen: 450,
+    materials: [{ id: 'custom-ink', name: '特別インク', unitYen: 20, formula: '単価 * 枚数', memo: '指定色' }],
+  }, defaultEstimateSettings());
+  assert.equal(result.sales.body, 1200);
+  assert.equal(result.sales.print, 900);
+  assert.equal(result.costs.body, 400);
+  assert.equal(result.costs.materials[0].yen, 40);
+  assert.equal(result.costs.total, 440);
+  assert.equal(result.sales.printUnitYen, 450);
+});
+
 test('シートの2枚の例と同じ売上・原価・粗利・時給を算出する', () => {
   const result = calculateEstimate(input(), settings());
   assert.equal(result.sales.body, 1760);

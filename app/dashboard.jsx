@@ -5,14 +5,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { assistanceDuration, completedForOrder, filterOrders, sessionDuration } from '../lib/actions.mjs';
 import { EstimateDetail, EstimateSettings } from './estimate-ui.jsx';
-import { calculateActualHourly } from '../lib/estimate.mjs';
+import { calculateActualHourly, defaultEstimateSettings } from '../lib/estimate.mjs';
 
 const yen = (value) => {
   const amount = Math.trunc(Number(value || 0));
   return `${amount < 0 ? '-' : ''}¥${Math.abs(amount).toLocaleString('ja-JP')}`;
 };
 const uid = () => crypto.randomUUID();
-const blankItem = () => ({ id: uid(), modelNumber: '', colorName: '', colorCode: '', size: '', quantity: 1, inkColor: '', printColorCount: 1, material: '', saleUnitYen: 0, costUnitYen: 0 });
 const prettyTime = (ms) => {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -102,7 +101,7 @@ export default function Dashboard() {
         {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
           section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
           section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
-          section === 'new' || section === 'edit' ? <OrderForm key={order?.id || 'new'} order={section === 'edit' ? order : null} onCancel={() => router.push(order ? `/orders/${order.id}` : '/orders')} onSave={async (value) => {
+          section === 'new' || section === 'edit' ? <OrderForm key={order?.id || 'new'} order={section === 'edit' ? order : null} settings={state.estimateSettings || defaultEstimateSettings()} onCancel={() => router.push(order ? `/orders/${order.id}` : '/orders')} onSave={async (value) => {
             const newId = value.id || uid();
             const ok = await send({ type: order ? 'order.update' : 'order.create', orderId: order?.id, order: { ...value, id: newId } }, { notice: 'オーダーを保存しました' });
             if (ok) router.push(`/orders/${newId}`);
@@ -179,32 +178,73 @@ function OrderTable({ orders, state, onNavigate, onWork, onDelete, compact }) {
 
 function PageHeading({ eyebrow, title, description, action }) { return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>; }
 
-function OrderForm({ order, onCancel, onSave }) {
-  const [form, setForm] = useState(() => order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', items: [blankItem()], costLines: [] });
+function OrderForm({ order, settings, onCancel, onSave }) {
+  const [form, setForm] = useState(() => {
+    const savedInput = order?.orderInput || order?.estimate?.input;
+    const savedSettings = order?.estimate?.settings || settings;
+    const bodyId = savedInput?.bodyId || settings.bodies[0]?.id || 'custom-body';
+    const body = (savedInput?.body?.id === bodyId ? savedInput.body : null) || savedSettings.bodies.find((entry) => entry.id === bodyId) || { id: 'custom-body', name: '', costYen: 0, saleYen: 0, memo: '' };
+    const quantity = savedInput?.quantity || (order ? totalQuantity(order.items) : 1);
+    return {
+      ...(order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', costLines: [] }),
+      items: order ? structuredClone(order.items) : [{ id: uid(), quantity: 1 }],
+      orderInput: {
+        bodyId: body.id, body: structuredClone(body), quantity,
+        colors: savedInput?.colors ?? 1, locations: savedInput?.locations ?? 1, plates: savedInput?.plates ?? 1,
+        printTierFrom: savedInput?.printTierFrom ?? '',
+        printUnitYen: savedInput?.printUnitYen ?? '',
+        materials: structuredClone(savedInput?.materials || settings.materials),
+        plateMinutes: savedInput?.plateMinutes ?? 0,
+      },
+    };
+  });
+  const legacyMultiple = Boolean(order && !order.orderInput && order.items.length > 1);
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const setItem = (index, key, value) => setForm((current) => ({ ...current, items: current.items.map((item, i) => i === index ? { ...item, [key]: value } : item) }));
-  const save = (event) => {
-    event.preventDefault();
-    onSave(form);
+  const setInput = (key, value) => setForm((current) => ({
+    ...current,
+    orderInput: { ...current.orderInput, [key]: value },
+    items: key === 'quantity' && !legacyMultiple ? current.items.map((item, i) => i === 0 ? { ...item, quantity: value } : item) : current.items,
+  }));
+  const setMaterial = (index, patch) => setForm((current) => ({
+    ...current, orderInput: { ...current.orderInput, materials: current.orderInput.materials.map((item, i) => i === index ? { ...item, ...patch } : item) },
+  }));
+  const chooseBody = (id) => {
+    const body = settings.bodies.find((item) => item.id === id) || { id: 'custom-body', name: '', costYen: 0, saleYen: 0, memo: '' };
+    setForm((current) => ({ ...current, orderInput: { ...current.orderInput, bodyId: body.id, body: structuredClone(body) } }));
   };
-  return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="基本情報と品目を入力してください。" />
+  const chooseMaterial = (index, id) => {
+    const material = settings.materials.find((item) => item.id === id);
+    if (material) setMaterial(index, structuredClone(material));
+  };
+  const addMaterial = () => setInput('materials', [...form.orderInput.materials, { id: uid(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }]);
+  const removeMaterial = (index) => setInput('materials', form.orderInput.materials.filter((_, i) => i !== index));
+  const bodyPreset = settings.bodies.some((body) => body.id === form.orderInput.bodyId) ? form.orderInput.bodyId : '';
+  const save = (event) => { event.preventDefault(); onSave(form); };
+  return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="注文内容と材料を登録します。" />
     <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label="内容"><input value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label="プリント方法"><input value={form.printMethod} onChange={(e) => setField('printMethod', e.target.value)} /></Field><Field label="納期"><input type="date" value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label="引き渡し日"><input type="date" value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
-    <section className="panel form-panel"><div className="section-head"><h2>品目</h2><button type="button" className="button" onClick={() => setField('items', [...form.items, blankItem()])}>＋ 品目を追加</button></div>
-      {form.items.map((item, index) => <div className="item-card" key={item.id}>
-        <div className="item-title"><strong>品目 {index + 1}</strong>{form.items.length > 1 && <button type="button" onClick={() => setField('items', form.items.filter((_, i) => i !== index))}>削除</button>}</div>
-        <div className="form-grid">
-          <Field label="品番"><input value={item.modelNumber || ''} onChange={(e) => setItem(index, 'modelNumber', e.target.value)} /></Field>
-          <Field label="カラー名"><input value={item.colorName || ''} onChange={(e) => setItem(index, 'colorName', e.target.value)} /></Field>
-          <Field label="カラー型番"><input value={item.colorCode || ''} onChange={(e) => setItem(index, 'colorCode', e.target.value)} /></Field>
-          <Field label="インクカラー"><input value={item.inkColor || ''} onChange={(e) => setItem(index, 'inkColor', e.target.value)} /></Field>
-          <Field label="サイズ"><input value={item.size || ''} onChange={(e) => setItem(index, 'size', e.target.value)} /></Field>
-          <Field label="数量 *"><input type="number" min="0" required value={item.quantity} onChange={(e) => setItem(index, 'quantity', e.target.value)} /></Field>
-          <Field label="プリント色数"><input type="number" min="1" value={item.printColorCount || 1} onChange={(e) => setItem(index, 'printColorCount', e.target.value)} /></Field>
-          <Field label="素材区分"><input value={item.material || ''} onChange={(e) => setItem(index, 'material', e.target.value)} /></Field>
-        </div>
-      </div>)}
-      <p className="muted">販売価格と原価は、保存後にオーダー詳細の見積計算で設定します。</p>
-      <div className="form-total">総枚数 <strong>{form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)} 枚</strong></div>
+    <section className="panel form-panel"><h2>注文内容</h2><p className="muted">登録済みの候補を選ぶと金額が入ります。選択後も各欄を自由に変更できます。</p>
+      <div className="form-grid">
+        <Field label="ボディの候補"><select value={bodyPreset} onChange={(e) => chooseBody(e.target.value)}><option value="">自由入力</option>{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></Field>
+        <Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setInput('body', { ...form.orderInput.body, name: e.target.value })} /></Field>
+        <Field label="枚数 *"><input type="number" min="1" required disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
+        <Field label="仕入れ単価（円）"><input type="number" min="0" required value={form.orderInput.body.costYen} onChange={(e) => setInput('body', { ...form.orderInput.body, costYen: e.target.value })} /></Field>
+        <Field label="販売単価（円）"><input type="number" min="0" required value={form.orderInput.body.saleYen} onChange={(e) => setInput('body', { ...form.orderInput.body, saleYen: e.target.value })} /></Field>
+        <Field label="ボディのメモ"><input value={form.orderInput.body.memo || ''} onChange={(e) => setInput('body', { ...form.orderInput.body, memo: e.target.value })} /></Field>
+        <Field label="色数 *"><input type="number" min="1" required value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
+        <Field label="プリント箇所数 *"><input type="number" min="1" required value={form.orderInput.locations} onChange={(e) => setInput('locations', e.target.value)} /></Field>
+        <Field label="版数 *"><input type="number" min="1" required value={form.orderInput.plates} onChange={(e) => setInput('plates', e.target.value)} /></Field>
+        <Field label="プリント単価の候補"><select value={form.orderInput.printTierFrom} onChange={(e) => { setInput('printTierFrom', e.target.value); setInput('printUnitYen', e.target.value === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === e.target.value)?.yen ?? ''); }}><option value="">枚数から自動選択・自由入力</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select></Field>
+        <Field label="プリント単価（円）"><input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={form.orderInput.printUnitYen} onChange={(e) => setInput('printUnitYen', e.target.value)} /></Field>
+      </div>{legacyMultiple && <p className="muted">既存の複数品目の合計枚数を表示しています。品目ごとの枚数は維持されます。</p>}
+    </section>
+    <section className="panel form-panel"><div className="section-head"><h2>材料</h2><button type="button" className="button" onClick={addMaterial}>＋ 材料を追加</button></div><p className="muted">設定済みの材料を選ぶか、材料名・費用・計算式を自由入力してください。</p>
+      <div className="order-materials">{form.orderInput.materials.map((material, index) => <div className="item-card" key={index}><div className="item-title"><strong>材料 {index + 1}</strong><button type="button" onClick={() => removeMaterial(index)}>削除</button></div><div className="form-grid">
+        <Field label="登録済み材料"><select value={settings.materials.some((item) => item.id === material.id) ? material.id : ''} onChange={(e) => chooseMaterial(index, e.target.value)}><option value="">自由入力</option>{settings.materials.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="材料名 *"><input required value={material.name} onChange={(e) => setMaterial(index, { name: e.target.value })} /></Field>
+        <Field label="材料費（円）"><input type="number" min="0" required value={material.unitYen} onChange={(e) => setMaterial(index, { unitYen: e.target.value })} /></Field>
+        <Field label="計算式 *"><input required value={material.formula} onChange={(e) => setMaterial(index, { formula: e.target.value })} /></Field>
+        <Field label="メモ"><input value={material.memo || ''} onChange={(e) => setMaterial(index, { memo: e.target.value })} /></Field>
+      </div></div>)}</div>
     </section>
     <div className="form-actions"><button type="button" className="button" onClick={onCancel}>キャンセル</button><button className="button primary" type="submit">保存する</button></div></form></>;
 }

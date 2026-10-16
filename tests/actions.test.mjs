@@ -35,6 +35,22 @@ test('オーダー作成と手動進捗修正は作業実績と独立する', ()
   assert.equal(state.sessions.length, 0);
 });
 
+test('新規注文の入力内容と材料を保存し、枚数を進捗に反映する', () => {
+  const state = run(emptyState(), { type: 'order.create', order: {
+    id: 'new-order', customerName: '顧客B', content: 'Tシャツ', printMethod: 'シルク', dueDate: '2026-10-20',
+    items: [{ id: 'new-item', quantity: 2 }],
+    orderInput: {
+      bodyId: 'custom', body: { id: 'custom', name: '持ち込み', costYen: 0, saleYen: 0, memo: '' },
+      quantity: 2, colors: 1, locations: 1, plates: 1, printUnitYen: 500,
+      materials: [{ id: 'ink', name: 'インク代', unitYen: 30, formula: '単価 * 枚数', memo: '黒' }],
+    },
+  } });
+  assert.equal(state.orders[0].orderInput.body.name, '持ち込み');
+  assert.equal(state.orders[0].orderInput.materials[0].memo, '黒');
+  assert.equal(completedForOrder(state, 'new-order'), 0);
+  assert.equal(state.orders[0].items[0].quantity, 2);
+});
+
 test('4件目は停止中を含めて拒否する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   for (let i = 0; i < 3; i++) state = run(state, { type: 'session.start', id: `s${i}`, orderId: 'o1', people: 2 });

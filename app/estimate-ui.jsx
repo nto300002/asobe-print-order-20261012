@@ -43,19 +43,25 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   const settings = state.estimateSettings || defaultEstimateSettings();
   const saved = order.estimate;
   const [draft, setDraft] = useState(() => {
-    const { setId, extraLines, ...input } = structuredClone(saved?.input || { bodyId: settings.bodies[0]?.id || '', quantity: totalQuantity(order.items), colors: 1, locations: 1, plates: 1, plateMinutes: 0 });
+    const { setId, extraLines, ...input } = structuredClone(order.orderInput || saved?.input || { bodyId: settings.bodies[0]?.id || '', quantity: totalQuantity(order.items), colors: 1, locations: 1, plates: 1, plateMinutes: 0 });
     return input;
   });
   const [edited, setEdited] = useState(false);
   const [error, setError] = useState('');
   const [doneValue, setDoneValue] = useState(() => completedForOrder(state, order.id));
   const update = (key, value) => { setDraft((previous) => ({ ...previous, [key]: value })); setEdited(true); };
+  const updatePrintTier = (from) => {
+    setDraft((previous) => ({ ...previous, printTierFrom: from, printUnitYen: from === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === from)?.yen ?? '' }));
+    setEdited(true);
+  };
   const preview = useMemo(() => {
     try { return { result: calculateEstimate(draft, settings), error: '' }; }
     catch (e) { return { result: null, error: e.message }; }
   }, [draft, settings]);
-  const result = saved && !edited ? saved.result : preview.result;
-  const issue = saved && !edited ? '' : preview.error;
+  const selectedBody = draft.body?.id === draft.bodyId ? draft.body : settings.bodies.find((body) => body.id === draft.bodyId);
+  const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(order.orderInput) === JSON.stringify(saved.input));
+  const result = savedMatchesInput && !edited ? saved.result : preview.result;
+  const issue = savedMatchesInput && !edited ? '' : preview.error;
   const done = completedForOrder(state, order.id);
   const info = progress(totalQuantity(order.items), done);
   const plateSessions = state.sessions.filter((session) => session.orderId === order.id);
@@ -70,17 +76,22 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   const moneyRow = (label, value, strong = false) => <div className={`summary-row ${strong ? 'total' : ''}`}><span>{label}</span><b>{yen(value)}</b></div>;
   return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
     <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><h1>{order.customerName}</h1><p>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</p></div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button><button className="button" onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>{activeSession ? '作業タイマーを開く' : '＋ 作業をする'}</button><button className="button primary" disabled={!preview.result} onClick={save}>見積を保存</button></div></div>
-    {saved && !edited && <p className="estimate-saved">保存済み見積 · 設定変更前の金額を保持しています</p>}
+    {savedMatchesInput && !edited && <p className="estimate-saved">保存済み見積 · 設定変更前の金額を保持しています</p>}
+    {saved && !savedMatchesInput && <p className="estimate-saved">注文内容が変更されています。見積を確認して保存してください。</p>}
     {(error || issue) && <p className="error-text" role="alert">{error || issue}</p>}
     <div className="estimate-layout"><aside className="estimate-left">
+      <section className="panel"><p className="eyebrow">ORDER DETAILS</p><h2>基本情報</h2><div className="summary-row"><span>顧客名</span><b>{order.customerName}</b></div><div className="summary-row"><span>内容</span><b>{order.content || '—'}</b></div><div className="summary-row"><span>プリント方法</span><b>{order.printMethod || '—'}</b></div><div className="summary-row"><span>納期</span><b>{order.dueDate || '—'}</b></div><div className="summary-row"><span>引き渡し日</span><b>{order.handoffDate || '—'}</b></div></section>
       <section className="panel"><p className="eyebrow">ORDER INPUT</p><h2>注文内容</h2><div className="estimate-stack">
-        {field('ボディ', <select value={draft.bodyId} onChange={(e) => update('bodyId', e.target.value)}><option value="">選択してください</option>{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select>)}
+        {field('ボディ', <select value={draft.bodyId} onChange={(e) => update('bodyId', e.target.value)}><option value="">選択してください</option>{draft.body && !settings.bodies.some((body) => body.id === draft.bodyId) && <option value={draft.bodyId}>{draft.body.name}</option>}{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select>)}
         {field('枚数', <input type="number" min="1" value={draft.quantity} onChange={(e) => update('quantity', e.target.value)} />)}
         {field('色数', <input type="number" min="1" value={draft.colors} onChange={(e) => update('colors', e.target.value)} />)}
         {field('プリント箇所数', <input type="number" min="1" value={draft.locations} onChange={(e) => update('locations', e.target.value)} />)}
         {field('版数', <input type="number" min="1" value={draft.plates} onChange={(e) => update('plates', e.target.value)} />)}
-        {field('プリント単価の段階', <select value={draft.printTierFrom ?? ''} onChange={(e) => update('printTierFrom', e.target.value)}><option value="">枚数から自動選択</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select>)}
+        {field('プリント単価の段階', <select value={draft.printTierFrom ?? ''} onChange={(e) => updatePrintTier(e.target.value)}><option value="">枚数から自動選択</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select>)}
+        {field('プリント単価（円）', <input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={draft.printUnitYen ?? ''} onChange={(e) => update('printUnitYen', e.target.value)} />)}
+        {selectedBody && <div className="estimate-body-summary"><div className="summary-row"><span>ボディ仕入れ単価</span><b>{yen(selectedBody.costYen)}</b></div><div className="summary-row"><span>ボディ販売単価</span><b>{yen(selectedBody.saleYen)}</b></div>{selectedBody.memo && <small className="cell-sub">{selectedBody.memo}</small>}</div>}
       </div></section>
+      <section className="panel"><p className="eyebrow">MATERIALS</p><h2>入力した材料</h2>{(draft.materials || settings.materials).length ? (draft.materials || settings.materials).map((material, i) => <div className="estimate-material-summary" key={i}><div className="summary-row"><span>{material.name}</span><b>{yen(material.unitYen)}</b></div><small className="cell-sub">{material.formula}{material.memo ? ` · ${material.memo}` : ''}</small></div>) : <p className="muted">材料は登録されていません。</p>}<button className="text-link" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文内容と材料を編集 →</button></section>
       <section className="panel"><p className="eyebrow">WORK TIME</p><h2>かかった時間</h2><p className="muted">進行中の作業タイマーは製版時間です。残りの工程は分数入力かタイマーの値を選べます。</p>{field('製版（分）', <input type="number" min="0" step="0.1" value={draft.plateMinutes} onChange={(e) => update('plateMinutes', e.target.value)} />)}<button className="button full" onClick={() => update('plateMinutes', Math.round(plateMinutes * 10) / 10)}>製版タイマー {plateMinutes.toFixed(1)}分を反映</button>{activeSession && <div className="summary-row"><span>職員補助</span><b>{(assistanceDuration(activeSession, clock) / 60000).toFixed(1)} 分</b></div>}{phases.map(([phase, key, label]) => {
         const timer = order.phaseTimers?.[phase];
         const minutes = ((timer?.elapsedMs || 0) + (timer?.startedAt == null ? 0 : Math.max(0, clock - timer.startedAt))) / 60000;
@@ -90,10 +101,10 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
       <div className="estimate-target"><small>目標時給</small><strong>{yen(settings.targetHourlyYen)} / 人時</strong></div>
     </aside><div className="estimate-main">
       <section className="panel"><p className="eyebrow">SALES</p><h2>売上</h2>{result ? <>{moneyRow('ボディ売上', result.sales.body)}{moneyRow('製版代', result.sales.plate)}{moneyRow('プリント単価', result.sales.printUnitYen)}{moneyRow('プリント代', result.sales.print)}{moneyRow('売上合計', result.sales.total, true)}</> : <p className="muted">注文内容とボディを入力してください。</p>}</section>
-      {result && <><section className="panel"><p className="eyebrow">COST</p><h2>原価</h2><p className="muted">ミスで刷り直す枚数: {result.reprints}枚</p>{moneyRow('ボディ仕入れ', result.costs.body)}{result.costs.materials.map((material) => <div key={material.id}>{moneyRow(material.name, material.yen)}</div>)}{saved && !edited && result.costs.extraLines?.map((line, i) => <div key={i}>{moneyRow(line.name, line.amountYen)}</div>)}{moneyRow('原価合計', result.costs.total, true)}</section>
+      {result && <><section className="panel"><p className="eyebrow">COST</p><h2>原価</h2><p className="muted">ミスで刷り直す枚数: {result.reprints}枚</p>{moneyRow('ボディ仕入れ', result.costs.body)}{result.costs.materials.map((material, i) => <div key={i}>{moneyRow(material.name, material.yen)}</div>)}{savedMatchesInput && !edited && result.costs.extraLines?.map((line, i) => <div key={i}>{moneyRow(line.name, line.amountYen)}</div>)}{moneyRow('原価合計', result.costs.total, true)}</section>
         <section className="panel"><p className="eyebrow">GROSS PROFIT</p><h2>粗利</h2>{moneyRow('粗利', result.grossProfit, true)}<div className="summary-row"><span>粗利率</span><b>{(result.grossMargin * 100).toFixed(1)}%</b></div>{moneyRow('1枚あたり粗利', result.grossProfitPerItem)}{moneyRow('うちミスで失った額', result.mistakeLossYen)}</section>
         <section className="panel"><p className="eyebrow">WORK & TARGET</p><h2>作業時間・目標判定</h2>{[['製版', result.work.plateMinutes], ['サイズ調整', result.work.adjustmentMinutes], ['プリント', result.work.printMinutes], ['プレス〜検品〜梱包', result.work.pressMinutes]].map(([label, minutes]) => <div className="summary-row" key={label}><span>{label}</span><b>{minutes.toFixed(1)} 分</b></div>)}<div className="summary-row"><span>生産にかかる時間</span><b>{result.work.productionHours.toFixed(2)} 時間</b></div><div className="summary-row"><span>のべ作業時間</span><b>{result.work.personHours.toFixed(2)} 人時</b></div>{moneyRow('1人1時間あたりの粗利', result.hourlyProfit, true)}<p className={result.target.met ? 'estimate-pass' : 'estimate-fail'}>{result.target.met ? '目標時給を達成' : '目標時給に未達'}</p>{moneyRow('必要な粗利', result.target.requiredProfitYen)}{moneyRow('必要な売上', result.target.requiredSalesYen)}{moneyRow('1枚あたり必要な価格', result.target.requiredUnitYen)}{moneyRow('今の見積（1枚あたり）', result.target.currentUnitYen)}{moneyRow('1枚あたりの不足額', result.target.shortfallPerItemYen, true)}</section></>}
-    </div><aside className="estimate-right"><section className="panel"><p className="eyebrow">SETTINGS</p><h2>よく使う項目</h2><button className="text-link" onClick={() => onNavigate('/estimate-settings')}>設定を編集 →</button><div className="summary-row"><span>ミス率</span><b>{(number(settings.mistakeRate) * 100).toFixed(1)}%</b></div>{moneyRow('製版代 / 版', settings.plateSaleYen)}<p className="summary-note">プリント単価</p>{settings.printTiers.map((tier) => <div key={tier.from}>{moneyRow(`${tier.from}枚から`, tier.yen)}</div>)}<p className="summary-note">材料</p>{settings.materials.map((material) => <div key={material.id}>{moneyRow(material.name, material.unitYen)}<small className="cell-sub">{material.memo || material.formula}</small></div>)}</section>
+    </div><aside className="estimate-right"><section className="panel"><p className="eyebrow">SETTINGS</p><h2>材料費</h2><button className="text-link" onClick={() => onNavigate('/estimate-settings')}>設定を編集 →</button>{settings.materials.map((material) => <div key={material.id}>{moneyRow(material.name, material.unitYen)}<small className="cell-sub">{material.memo || material.formula}</small></div>)}</section>
       <section className="panel"><p className="eyebrow">PERFORMANCE</p><h2>制作実績</h2><p className="muted">この注文の作業記録: {plateSessions.length}件</p><button className="text-link" onClick={() => onNavigate(`/records?order=${order.id}`)}>制作実績を見る →</button></section>
     </aside></div></>;
 }
