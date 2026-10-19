@@ -76,7 +76,7 @@ export default function Dashboard() {
 
   const state = snapshot?.state;
   const openOrders = state?.orders.filter((order) => !order.deletedAt) || [];
-  const active = state?.sessions.filter((session) => session.status !== 'completed') || [];
+  const active = state?.sessions.filter((session) => ['running', 'paused'].includes(session.status)) || [];
   const unreviewed = state ? unreviewedSessions(state) : [];
   const idMatch = path.match(/^\/orders\/([^/]+)(?:\/(edit))?$/);
   const order = idMatch && idMatch[1] !== 'new' ? state?.orders.find((entry) => entry.id === idMatch[1] && !entry.deletedAt) : null;
@@ -121,6 +121,7 @@ export default function Dashboard() {
           if (ok) setModal(null);
         }} />}
         {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
+        {modal.type === 'createRecord' && <CreateRecord order={state.orders.find((entry) => entry.id === modal.orderId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'record.create', id: uid(), orderId: modal.orderId, ...values }, { notice: '制作実績を記録しました' })) setModal(null); }} />}
         {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>総枚数を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。品目の枚数を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>総枚数を修正</button></div></div>}
         {modal.type === 'delete' && <div>
           <p className="eyebrow">オーダーの削除</p>
@@ -319,14 +320,32 @@ function StartWork({ order, settings, activeCount, onClose, onEditStaff, onStart
   return <><p className="eyebrow">START WORK · 製版</p><h2>作業を開始</h2><p className="muted">対象: <strong>{order?.customerName || 'オーダー'}</strong> · {order?.content}</p><div className="summary-row"><span>作業スタッフ人数（職員を除く）</span><b>{people} 人</b></div><button className="text-link" onClick={onEditStaff}>オーダー詳細で人数を変更 →</button><p className="muted">同時作業 {activeCount} / 3 件</p>{activeCount >= 3 && <p className="error-text">同時に開始できる作業は最大3件です。</p>}<div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={activeCount >= 3 || !Number.isInteger(people) || people < 1} onClick={onStart}>開始</button></div></>;
 }
 function WorkDetail({ session, order, clock, onSend, onClose }) {
-  const [count, setCount] = useState('');
-  const [staffHelp, setStaffHelp] = useState(false);
   const [assistancePeople, setAssistancePeople] = useState(1);
-  const [memo, setMemo] = useState('');
+  const [manualMinutes, setManualMinutes] = useState({});
   if (!session) return null;
   const ms = sessionDuration(session, clock);
   const assisting = session.assistanceSegments?.some((segment) => segment.endedAt == null);
-  return <><p className="eyebrow">ACTIVE SESSION · 製版</p><h2>{order?.customerName || '作業詳細'}</h2><div className="work-clock">{prettyTime(ms)}<small>{session.status === 'paused' ? '停止中' : '作業中'}</small></div><div className="work-control"><button className="button" onClick={() => onSend({ type: session.status === 'running' ? 'session.pause' : 'session.resume', sessionId: session.id })}>{session.status === 'running' ? '⏸ 一時停止' : '▶ 再開'}</button><span>作業スタッフ {session.people} 人</span></div><section className="assist-control"><strong>職員補助</strong><span>計測: {prettyTime(assistanceDuration(session, clock))}</span>{!assisting && <Field label="補助した職員の人数"><input type="number" min="1" value={assistancePeople} onChange={(e) => setAssistancePeople(e.target.value)} /></Field>}<button className="button" disabled={session.status !== 'running' && !assisting} onClick={() => onSend({ type: assisting ? 'session.assist.stop' : 'session.assist.start', sessionId: session.id, people: assistancePeople })}>{assisting ? '職員補助を終了' : '職員補助を開始'}</button></section><Field label="完了枚数 *"><input type="number" min="0" placeholder="0も入力できます" value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button><button className="button primary" disabled={count === ''} onClick={async () => { if (await onSend({ type: 'session.complete', sessionId: session.id, completedQuantity: count, staffHelp, memo }, { notice: '作業記録が完了しました' })) onClose(); }}>作業を完了</button></div></>;
+  const phases = [['adjustment', 'サイズ調整'], ['print', 'プリント'], ['press', 'ヒートプレス〜検品〜梱包']];
+  return <><p className="eyebrow">WORK TIMER</p><h2>{order?.customerName || '作業詳細'}</h2><p className="muted">タイマーを完了すると、工程別の時間と人数がオーダー詳細に反映されます。制作実績は別に記録してください。</p>
+    <strong>製版</strong><div className="work-clock">{prettyTime(ms)}<small>{session.status === 'paused' ? '中断中' : '計測中'}</small></div><div className="work-control"><button className="button" onClick={() => onSend({ type: session.status === 'running' ? 'session.pause' : 'session.resume', sessionId: session.id })}>{session.status === 'running' ? '⏸ 作業を中断' : '▶ 再開'}</button><span>作業スタッフ {session.people} 人</span></div>
+    {phases.map(([phase, label]) => {
+      const timer = session.phaseTimers?.[phase];
+      const elapsed = (timer?.elapsedMs || 0) + (timer?.startedAt == null ? 0 : Math.max(0, clock - timer.startedAt));
+      return <section className="work-phase" key={phase}><strong>{label}</strong><span>計測: {prettyTime(elapsed)}</span><button className="button" onClick={() => onSend({ type: timer?.startedAt == null ? 'session.phase.start' : 'session.phase.pause', sessionId: session.id, phase })}>{timer?.startedAt == null ? '▶ 計測開始・再開' : '⏸ 作業を中断'}</button><Field label="作業時間を手入力（分）"><input type="number" min="0" step="0.001" placeholder={(elapsed / 60000).toFixed(3)} value={manualMinutes[phase] ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, [phase]: e.target.value }))} /></Field><button className="button" disabled={manualMinutes[phase] === undefined || manualMinutes[phase] === ''} onClick={async () => { if (await onSend({ type: 'session.phase.set', sessionId: session.id, phase, minutes: manualMinutes[phase] })) setManualMinutes((current) => ({ ...current, [phase]: '' })); }}>入力時間を保存</button></section>;
+    })}
+    <section className="assist-control"><strong>職員補助</strong><span>計測: {prettyTime(assistanceDuration(session, clock))}</span>{!assisting && <Field label="補助した職員の人数"><input type="number" min="1" value={assistancePeople} onChange={(e) => setAssistancePeople(e.target.value)} /></Field>}<button className="button" disabled={session.status !== 'running' && !assisting} onClick={() => onSend({ type: assisting ? 'session.assist.stop' : 'session.assist.start', sessionId: session.id, people: assistancePeople })}>{assisting ? '⏸ 作業を中断' : '職員補助を開始'}</button></section>
+    <div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button><button className="button primary" disabled={Object.values(manualMinutes).some((value) => value !== '')} onClick={async () => { if (await onSend({ type: 'session.finish', sessionId: session.id }, { notice: '作業時間と人数を詳細画面に反映しました' })) onClose(); }}>作業を完了</button></div></>;
+}
+function CreateRecord({ order, onClose, onSave }) {
+  const [count, setCount] = useState('');
+  const [memo, setMemo] = useState('');
+  const input = order?.orderInput || order?.estimate?.input;
+  const keys = ['plateMinutes', 'adjustmentMinutes', 'printMinutes', 'pressMinutes'];
+  const validTimes = keys.every((key) => input?.[key] !== '' && input?.[key] != null && Number.isFinite(Number(input[key])) && Number(input[key]) >= 0);
+  const totalMinutes = validTimes ? keys.reduce((sum, key) => sum + Number(input[key]), 0) : 0;
+  const validPeople = Number.isInteger(Number(input?.workers)) && Number(input?.workers) >= 1;
+  const validOrder = Boolean(input?.bodyId && Number(input?.quantity) >= 1 && Number(input?.colors) >= 1 && Number(input?.locations) >= 1 && Number(input?.plates) >= 1);
+  return <><p className="eyebrow">WORK LOG</p><h2>制作実績を記録する</h2><p className="muted">オーダー詳細に保存された注文内容と作業時間・人員を使います。</p><div className="summary-row"><span>注文内容</span><b>{validOrder ? `${input.quantity}枚 · ${order.customerName}` : '未入力'}</b></div><div className="summary-row"><span>作業時間</span><b>{validTimes ? `${totalMinutes.toFixed(1)}分` : '未入力'}</b></div><div className="summary-row"><span>作業スタッフ</span><b>{validPeople ? `${input.workers}人` : '未入力'}</b></div>{(!validOrder || !validTimes || totalMinutes <= 0 || !validPeople) && <p className="error-text" role="alert">注文内容と全工程の作業時間（合計0分より長い時間）、作業スタッフ人数を詳細画面で入力・保存してください。</p>}<Field label="完了枚数 *"><input type="number" min="0" max={Number(input?.quantity) || undefined} required value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={!validOrder || !validTimes || totalMinutes <= 0 || !validPeople || count === ''} onClick={() => onSave({ completedQuantity: count, memo })}>記録する</button></div></>;
 }
 function RecordEditor({ session, onClose, onSave }) {
   const [count, setCount] = useState(session?.completedQuantity ?? 0);

@@ -37,3 +37,11 @@ test('オーダー詳細の人数を明示した工程の実績人時に使う',
   const result = getOrderHourlyPerformance(updated, []);
   assert.equal(result.actual.staffHours, 0.5);
 });
+
+test('新しい制作実績では工程時間を二重に加算しない', () => {
+  const result = getOrderHourlyPerformance(order, [{
+    id: 'new', orderId: 'o1', status: 'completed', people: 2,
+    durationOverrideMs: 30 * 60000, phaseMinutes: { plateMinutes: 15, adjustmentMinutes: 15, printMinutes: 0, pressMinutes: 0 },
+  }]);
+  assert.equal(result.actual.staffHours, 1);
+});
