@@ -57,6 +57,25 @@ test('新規注文の入力内容と材料を保存し、枚数を進捗に反�
   assert.equal(state.orders[0].items[0].quantity, 2);
 });
 
+test('注文内容の枚数・色数・プリント箇所数・版数は空欄で保存し再編集できる', () => {
+  const input = {
+    bodyId: '5001-white-s-xl', quantity: '', colors: '', locations: '', plates: '',
+  };
+  let state = run(emptyState(), { type: 'order.create', order: {
+    ...order, items: [{ id: 'i1', quantity: '' }], orderInput: input,
+  } });
+  assert.equal(state.orders[0].items[0].quantity, 0);
+  assert.deepEqual(state.orders[0].orderInput, input);
+  state = run(state, { type: 'order.update', orderId: 'o1', order: {
+    ...state.orders[0], orderInput: { ...input, quantity: 10 }, items: [{ id: 'i1', quantity: 10 }],
+  } });
+  assert.equal(state.orders[0].orderInput.colors, '');
+  assert.equal(state.orders[0].items[0].quantity, 10);
+  assert.throws(() => run(state, { type: 'order.update', orderId: 'o1', order: {
+    ...state.orders[0], orderInput: { ...state.orders[0].orderInput, colors: -1 },
+  } }), /色数/);
+});
+
 test('4件目は停止中を含めて拒否する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   for (let i = 0; i < 3; i++) state = run(state, { type: 'session.start', id: `s${i}`, orderId: 'o1', people: 2 });
