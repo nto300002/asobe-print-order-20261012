@@ -76,6 +76,25 @@ test('注文内容の枚数・色数・プリント箇所数・版数は空欄�
   } }), /色数/);
 });
 
+test('注文内容の枚数・色数・プリント箇所数・版数が0でも登録・再編集できる', () => {
+  const fields = ['quantity', 'colors', 'locations', 'plates'];
+  for (const zeroField of [...fields, 'all']) {
+    const input = {
+      bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 1,
+    };
+    for (const field of zeroField === 'all' ? fields : [zeroField]) input[field] = '0';
+    const created = run(emptyState(), { type: 'order.create', order: {
+      ...order, items: [{ id: 'i1', quantity: input.quantity }], orderInput: input,
+    } });
+    assert.deepEqual(created.orders[0].orderInput, input);
+    assert.equal(created.orders[0].items[0].quantity, Number(input.quantity));
+    const edited = run(created, { type: 'order.update', orderId: 'o1', order: {
+      ...created.orders[0], content: '再編集後',
+    } });
+    assert.deepEqual(edited.orders[0].orderInput, input);
+  }
+});
+
 test('4件目は停止中を含めて拒否する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   for (let i = 0; i < 3; i++) state = run(state, { type: 'session.start', id: `s${i}`, orderId: 'o1', people: 2 });

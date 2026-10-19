@@ -245,13 +245,13 @@ function OrderForm({ order, settings, onCancel, onSave }) {
       <div className="form-grid">
         <Field label="ボディの候補"><select value={bodyPreset} onChange={(e) => chooseBody(e.target.value)}><option value="">自由入力</option>{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></Field>
         <Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, bodyId: 'custom-body', body: { ...current.orderInput.body, id: 'custom-body', name: e.target.value } } }))} /></Field>
-        <Field label="枚数"><input type="number" min="1" disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
+        <Field label="枚数"><input type="number" min="0" disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
         <Field label="仕入れ単価（円）"><input type="number" min="0" step="1" required value={form.orderInput.body.costYen} onChange={(e) => setInput('body', withCalculatedSale({ ...form.orderInput.body, costYen: e.target.value }))} /></Field>
         <Field label="販売単価（円・自動計算）"><input type="number" min="0" value={form.orderInput.body.saleYen} readOnly /></Field>
         <Field label="ボディのメモ"><input value={form.orderInput.body.memo || ''} onChange={(e) => setInput('body', { ...form.orderInput.body, memo: e.target.value })} /></Field>
-        <Field label="色数"><input type="number" min="1" value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
-        <Field label="プリント箇所数"><input type="number" min="1" value={form.orderInput.locations} onChange={(e) => setInput('locations', e.target.value)} /></Field>
-        <Field label="版数"><input type="number" min="1" value={form.orderInput.plates} onChange={(e) => setInput('plates', e.target.value)} /></Field>
+        <Field label="色数"><input type="number" min="0" value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
+        <Field label="プリント箇所数"><input type="number" min="0" value={form.orderInput.locations} onChange={(e) => setInput('locations', e.target.value)} /></Field>
+        <Field label="版数"><input type="number" min="0" value={form.orderInput.plates} onChange={(e) => setInput('plates', e.target.value)} /></Field>
         <Field label="プリント単価の候補"><select value={form.orderInput.printTierFrom} onChange={(e) => { setInput('printTierFrom', e.target.value); setInput('printUnitYen', e.target.value === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === e.target.value)?.yen ?? ''); }}><option value="">枚数から自動選択・自由入力</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select></Field>
         <Field label="プリント単価（円）"><input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={form.orderInput.printUnitYen} onChange={(e) => setInput('printUnitYen', e.target.value)} /></Field>
       </div>{legacyMultiple && <p className="muted">既存の複数品目の合計枚数を表示しています。品目ごとの枚数は維持されます。</p>}
