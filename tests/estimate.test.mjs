@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defaultEstimateSettings } from '../lib/estimate.mjs';
+import { calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
 
 const settings = () => ({ ...defaultEstimateSettings(), bodies: [{ id: 'b1', name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '' }] });
 const input = (quantity = 2) => ({ bodyId: 'b1', quantity, colors: 1, locations: 1, plates: 1, plateMinutes: 15 });
@@ -44,8 +44,8 @@ test('シートの2枚の例と同じ売上・原価・粗利・時給を算出�
   assert.equal(result.sales.total, 8760);
   assert.equal(result.costs.total, 5198);
   assert.equal(result.grossProfit, 3562);
-  assert.ok(Math.abs(result.work.personHours - 2.183333333333333) < 1e-9);
-  assert.equal(Math.floor(result.hourlyProfit), 1631);
+  assert.ok(Math.abs(result.work.personHours - (15 + 10 + 5 + 14) * 4 / 60) < 1e-9);
+  assert.equal(Math.floor(result.hourlyProfit), 1214);
   assert.equal(result.target.met, true);
   assert.equal(result.target.shortfallPerItemYen, 0);
 });
@@ -104,17 +104,28 @@ test('職員補助人時はスタッフ人時に足す', () => {
   assert.equal(calculateActualHourly({ grossProfitYen: 1, work: [], assistance: [], targetHourlyYen: 1000 }).hourlyYen, null);
 });
 
-test('サイズ調整・プリント・プレスは実測分数を見積時間に採用できる', () => {
+test('製版を含む全工程の分数に作業人数を掛けて見積人時を求める', () => {
   const result = calculateEstimate({ ...input(), adjustmentMinutes: 12, printMinutes: 8, pressMinutes: 20 }, settings());
   assert.equal(result.work.adjustmentMinutes, 12);
   assert.equal(result.work.printMinutes, 8);
   assert.equal(result.work.pressMinutes, 20);
-  assert.equal(result.work.personHours, (12 + 8 + 20) / 60 * 4 + 15 / 60);
+  assert.equal(result.work.productionHours, (15 + 12 + 8 + 20) / 60);
+  assert.equal(result.work.personHours, (15 + 12 + 8 + 20) * 4 / 60);
+});
+
+test('旧式の人時で保存された見積も現在の式で表示し、保存済みの金額は維持する', () => {
+  const calculated = calculateEstimate(input(), settings());
+  const saved = { ...calculated, costs: { ...calculated.costs, extraLines: [{ name: '旧原価', amountYen: 50 }] }, work: { ...calculated.work, personHours: 2.18 }, hourlyProfit: 1631 };
+  const refreshed = recalculateEstimateWork(saved, input(), settings());
+  assert.equal(refreshed.work.personHours, (15 + 10 + 5 + 14) * 4 / 60);
+  assert.equal(refreshed.hourlyProfit, refreshed.grossProfit / refreshed.work.personHours);
+  assert.deepEqual(refreshed.costs.extraLines, saved.costs.extraLines);
+  assert.equal(refreshed.target.requiredProfitYen, 1000 * refreshed.work.personHours);
 });
 
 test('オーダー詳細の作業スタッフ人数を見積人時に使い、不正な人数を拒否する', () => {
   const result = calculateEstimate({ ...input(), workers: 2, adjustmentMinutes: 12, printMinutes: 8, pressMinutes: 20 }, settings());
-  assert.equal(result.work.personHours, (12 + 8 + 20) / 60 * 2 + 15 / 60);
+  assert.equal(result.work.personHours, (15 + 12 + 8 + 20) * 2 / 60);
   assert.throws(() => calculateEstimate({ ...input(), workers: 0 }, settings()), /作業スタッフ人数/);
   assert.throws(() => calculateEstimate({ ...input(), workers: 1.5 }, settings()), /作業スタッフ人数/);
   assert.equal(calculateEstimate({ ...input(), workers: 6 }, settings()).work.workers, 6);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { calculateEstimate, defaultEstimateSettings, evaluateMaterialFormula } from '../lib/estimate.mjs';
+import { calculateEstimate, defaultEstimateSettings, evaluateMaterialFormula, recalculateEstimateWork } from '../lib/estimate.mjs';
 import { completedForOrder, workStatusForOrder } from '../lib/actions.mjs';
 import { progress, totalQuantity } from '../lib/domain.mjs';
 import { formatWorkMinutes, MinuteWheelPicker } from './minute-wheel.jsx';
@@ -72,11 +72,16 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     try { return { result: calculateEstimate(draft, settings), error: '' }; }
     catch (e) { return { result: null, error: e.message }; }
   }, [draft, settings]);
+  const savedResult = useMemo(() => {
+    if (!saved) return null;
+    try { return recalculateEstimateWork(saved.result, saved.input, saved.settings); }
+    catch { return saved.result; }
+  }, [saved]);
   const selectedBody = draft.body?.id === draft.bodyId ? draft.body : settings.bodies.find((body) => body.id === draft.bodyId);
   const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(order.orderInput) === JSON.stringify(saved.input));
   const draftSignature = JSON.stringify(draft);
   const savedSignature = saved ? JSON.stringify(saved.input) : '';
-  const result = savedMatchesInput && !edited ? saved.result : preview.result;
+  const result = savedMatchesInput && !edited ? savedResult : preview.result;
   const issue = savedMatchesInput && !edited ? '' : preview.error;
   useEffect(() => {
     if (savedSignature === draftSignature) {
