@@ -115,6 +115,17 @@ test('注文内容が未入力でもタイマーは終了でき、実績の記�
   assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 }), /注文内容/);
 });
 
+test('製版時間は中断後に手入力でき、再開後の時間も加算する', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = applyAction(state, { type: 'session.start', id: 'timer', orderId: 'o1' }, 1000);
+  assert.throws(() => applyAction(state, { type: 'session.plate.set', sessionId: 'timer', minutes: 3 }, 2000), /中断/);
+  state = applyAction(state, { type: 'session.pause', sessionId: 'timer' }, 2000);
+  state = applyAction(state, { type: 'session.plate.set', sessionId: 'timer', minutes: 3 }, 3000);
+  state = applyAction(state, { type: 'session.resume', sessionId: 'timer' }, 4000);
+  state = applyAction(state, { type: 'session.finish', sessionId: 'timer' }, 64000);
+  assert.equal(state.orders[0].orderInput.plateMinutes, 4);
+});
+
 test('作業完了で進捗を加算し、超過なら状態を変えない', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });

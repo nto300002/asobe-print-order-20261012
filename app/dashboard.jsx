@@ -328,6 +328,7 @@ function WorkDetail({ session, order, clock, onSend, onClose }) {
   const phases = [['adjustment', 'サイズ調整'], ['print', 'プリント'], ['press', 'ヒートプレス〜検品〜梱包']];
   return <><p className="eyebrow">WORK TIMER</p><h2>{order?.customerName || '作業詳細'}</h2><p className="muted">タイマーを完了すると、工程別の時間と人数がオーダー詳細に反映されます。制作実績は別に記録してください。</p>
     <strong>製版</strong><div className="work-clock">{prettyTime(ms)}<small>{session.status === 'paused' ? '中断中' : '計測中'}</small></div><div className="work-control"><button className="button" onClick={() => onSend({ type: session.status === 'running' ? 'session.pause' : 'session.resume', sessionId: session.id })}>{session.status === 'running' ? '⏸ 作業を中断' : '▶ 再開'}</button><span>作業スタッフ {session.people} 人</span></div>
+    <div className="work-phase"><Field label="製版時間を手入力（分・中断中に保存）"><input type="number" min="0" step="0.001" placeholder={(ms / 60000).toFixed(3)} value={manualMinutes.plate ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, plate: e.target.value }))} /></Field><button className="button" disabled={session.status !== 'paused' || manualMinutes.plate === undefined || manualMinutes.plate === ''} onClick={async () => { if (await onSend({ type: 'session.plate.set', sessionId: session.id, minutes: manualMinutes.plate })) setManualMinutes((current) => ({ ...current, plate: '' })); }}>製版時間を保存</button></div>
     {phases.map(([phase, label]) => {
       const timer = session.phaseTimers?.[phase];
       const elapsed = (timer?.elapsedMs || 0) + (timer?.startedAt == null ? 0 : Math.max(0, clock - timer.startedAt));
