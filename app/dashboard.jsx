@@ -77,6 +77,10 @@ export default function Dashboard() {
   const state = snapshot?.state;
   const openOrders = state?.orders.filter((order) => !order.deletedAt) || [];
   const active = state?.sessions.filter((session) => ['running', 'paused'].includes(session.status)) || [];
+  const openWorkTimer = (orderId) => {
+    const session = active.find((entry) => entry.orderId === orderId);
+    setModal(session ? { type: 'work', sessionId: session.id } : { type: 'start', orderId });
+  };
   const unreviewed = state ? unreviewedSessions(state) : [];
   const idMatch = path.match(/^\/orders\/([^/]+)(?:\/(edit))?$/);
   const order = idMatch && idMatch[1] !== 'new' ? state?.orders.find((entry) => entry.id === idMatch[1] && !entry.deletedAt) : null;
@@ -102,8 +106,8 @@ export default function Dashboard() {
       <main className="page">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')}>閉じる</button></div>}
         {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
-          section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
-          section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={(id) => setModal({ type: 'start', orderId: id })} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
+          section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={openWorkTimer} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
+          section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={openWorkTimer} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
           section === 'new' || section === 'edit' ? <OrderForm key={order?.id || 'new'} order={section === 'edit' ? order : null} settings={state.estimateSettings || defaultEstimateSettings()} onCancel={() => router.push(order ? `/orders/${order.id}` : '/orders')} onSave={async (value) => {
             const newId = value.id || uid();
             const ok = await send({ type: order ? 'order.update' : 'order.create', orderId: order?.id, order: { ...value, id: newId } }, { notice: 'オーダーを保存しました' });
@@ -121,6 +125,7 @@ export default function Dashboard() {
           if (ok) setModal(null);
         }} />}
         {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
+        {modal.type === 'confirmWorkStarted' && <div><p className="eyebrow">制作実績の確認</p><h2>作業に着手しましたか？</h2><p className="muted">このオーダーは「未着手」です。作業に着手している場合は制作実績の記録へ進んでください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>いいえ、戻る</button><button className="button primary" onClick={() => { const confirm = modal.onConfirm; setModal(null); confirm(); }}>はい、記録を続ける</button></div></div>}
         {modal.type === 'createRecord' && <CreateRecord order={state.orders.find((entry) => entry.id === modal.orderId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'record.create', id: uid(), orderId: modal.orderId, ...values }, { notice: '制作実績を記録しました' })) setModal(null); }} />}
         {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>総枚数を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。品目の枚数を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>総枚数を修正</button></div></div>}
         {modal.type === 'delete' && <div>
@@ -178,7 +183,7 @@ function OrderTable({ orders, state, onNavigate, onWork, onDelete, compact }) {
   return <div className="table-scroll"><table className="data-table"><thead><tr><th>顧客名</th><th>内容</th><th>プリント方法</th><th>納期</th>{!compact && <th>引き渡し日</th>}<th>進捗</th><th>操作</th></tr></thead><tbody>{orders.map((order) => {
     const info = progress(totalQuantity(order.items), completedForOrder(state, order.id));
     const status = workStatusForOrder(state, order.id);
-    return <tr key={order.id}><td><button className="row-link" onClick={() => onNavigate(`/orders/${order.id}`)}>{order.customerName}</button></td><td>{order.content || '—'}</td><td>{order.printMethod || '—'}</td><td>{order.dueDate || '—'}</td>{!compact && <td>{order.handoffDate || '—'}</td>}<td><span className={`status ${status === '完了' ? 'done' : status === '着手中' ? 'doing' : status === '中断' ? 'paused' : ''}`}>{status}</span><small className="progress-count">{info.text}</small></td><td><div className="row-actions"><button onClick={() => onNavigate(`/orders/${order.id}`)}>詳細</button><button onClick={() => onWork(order.id)}>作業をする</button><button className="delete-action" aria-label={`${order.customerName}を削除`} onClick={() => onDelete(order.id)}>削除</button></div></td></tr>;
+    return <tr key={order.id}><td><button className="row-link" onClick={() => onNavigate(`/orders/${order.id}`)}>{order.customerName}</button></td><td>{order.content || '—'}</td><td>{order.printMethod || '—'}</td><td>{order.dueDate || '—'}</td>{!compact && <td>{order.handoffDate || '—'}</td>}<td><span className={`status ${status === '完了' ? 'done' : status === '着手中' ? 'doing' : status === '中断' ? 'paused' : ''}`}>{status}</span><small className="progress-count">{info.text}</small></td><td><div className="row-actions"><button onClick={() => onNavigate(`/orders/${order.id}`)}>詳細</button><button onClick={() => onWork(order.id)}>作業タイマーを開く</button><button className="delete-action" aria-label={`${order.customerName}を削除`} onClick={() => onDelete(order.id)}>削除</button></div></td></tr>;
   })}</tbody></table></div>;
 }
 
@@ -269,7 +274,7 @@ function Detail({ order, state, onNavigate, onSend, onModal }) {
   rows.forEach((row) => group.set(row.material, (group.get(row.material) || 0) + row.profitYen));
   const recentSessions = state.sessions.filter((session) => session.orderId === order.id && session.status === 'completed').slice(-3).reverse();
   return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
-    <PageHeading eyebrow={`ORDER  /  ${order.id.slice(0, 8).toUpperCase()}`} title={order.customerName} description={order.content || 'プリントオーダー'} action={<div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>編集</button><button className="button primary" onClick={() => onModal({ type: 'start', orderId: order.id })}>＋ 作業をする</button></div>} />
+    <PageHeading eyebrow={`ORDER  /  ${order.id.slice(0, 8).toUpperCase()}`} title={order.customerName} description={order.content || 'プリントオーダー'} action={<div className="heading-actions"><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>編集</button><button className="button primary" onClick={() => onModal({ type: 'start', orderId: order.id })}>作業タイマーを開く</button></div>} />
     <div className="detail-stats"><div><span>納期</span><strong>{order.dueDate || '未設定'}</strong></div><div><span>引き渡し日</span><strong>{order.handoffDate || '未設定'}</strong></div><div><span>進捗</span><strong>{info.text}</strong><small>{info.state}</small></div></div>
     <div className="detail-layout"><div className="detail-main">
       <section className="panel"><div className="section-head"><div><p className="eyebrow">PROFIT SHEET</p><h2>品目・素材別の利益</h2></div><div className="heading-actions"><span className="subtle">販売単価 − 原価単価 = 1枚あたり利益</span></div></div>
