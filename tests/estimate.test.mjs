@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
+import { calculatedBodySaleYen, calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
+
+test('ボディ販売単価は仕入れ単価に1.35、次に0.7を掛け、各段階で円未満を切り捨てる', () => {
+  assert.equal(calculatedBodySaleYen(441), 416);
+  assert.equal(calculatedBodySaleYen(13), 11);
+  assert.equal(calculatedBodySaleYen(0), 0);
+  assert.throws(() => calculatedBodySaleYen(-1), /仕入れ単価/);
+  assert.throws(() => calculatedBodySaleYen(1.5), /仕入れ単価/);
+});
 
 const settings = () => ({ ...defaultEstimateSettings(), bodies: [{ id: 'b1', name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '' }] });
 const input = (quantity = 2) => ({ bodyId: 'b1', quantity, colors: 1, locations: 1, plates: 1, plateMinutes: 15 });
