@@ -5,10 +5,16 @@ import { calculateEstimate } from '../lib/estimate.mjs';
 
 const order = {
   id: 'o1', customerName: '顧客A', content: 'Tシャツ', printMethod: 'シルク',
-  dueDate: '2026-10-20', handoffDate: '', items: [{ id: 'i1', quantity: 10, saleYen: 8000 }],
+  dueDate: '2026-10-20', handoffDate: '2026-10-21', items: [{ id: 'i1', quantity: 10, saleYen: 8000 }],
   costLines: [{ id: 'c1', name: '版', amountYen: 1000 }], progressAdjustment: 0,
 };
 const run = (state, action) => applyAction(state, action, 1000);
+
+test('新規オーダーの基本情報は全項目必須', () => {
+  for (const [key, label] of [['customerName', '顧客名'], ['content', '内容'], ['printMethod', 'プリント方法'], ['dueDate', '納期'], ['handoffDate', '引き渡し日']]) {
+    assert.throws(() => run(emptyState(), { type: 'order.create', order: { ...order, [key]: '  ' } }), new RegExp(`${label}を入力してください`));
+  }
+});
 
 test('販売単価と原価単価を品目ごとに保存し、旧形式の売値も維持する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
@@ -37,7 +43,7 @@ test('オーダー作成と手動進捗修正は作業実績と独立する', ()
 
 test('新規注文の入力内容と材料を保存し、枚数を進捗に反映する', () => {
   const state = run(emptyState(), { type: 'order.create', order: {
-    id: 'new-order', customerName: '顧客B', content: 'Tシャツ', printMethod: 'シルク', dueDate: '2026-10-20',
+    id: 'new-order', customerName: '顧客B', content: 'Tシャツ', printMethod: 'シルク', dueDate: '2026-10-20', handoffDate: '2026-10-21',
     items: [{ id: 'new-item', quantity: 2 }],
     orderInput: {
       bodyId: 'custom', body: { id: 'custom', name: '持ち込み', costYen: 0, saleYen: 0, memo: '' },
