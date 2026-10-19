@@ -117,6 +117,8 @@ test('オーダー詳細の作業スタッフ人数を見積人時に使い、�
   assert.equal(result.work.personHours, (12 + 8 + 20) / 60 * 2 + 15 / 60);
   assert.throws(() => calculateEstimate({ ...input(), workers: 0 }, settings()), /作業スタッフ人数/);
   assert.throws(() => calculateEstimate({ ...input(), workers: 1.5 }, settings()), /作業スタッフ人数/);
+  assert.equal(calculateEstimate({ ...input(), workers: 6 }, settings()).work.workers, 6);
+  assert.throws(() => calculateEstimate({ ...input(), workers: 7 }, settings()), /6人以下/);
 });
 
 test('枚数0や負数は見積を確定できない', () => {

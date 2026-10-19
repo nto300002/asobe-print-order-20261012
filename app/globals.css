@@ -91,6 +91,10 @@ footer{border-top-color:#bdbdbb;color:#666}
 .estimate-layout .summary-row b{white-space:nowrap}
 .estimate-layout .summary-note{margin:18px 0 7px}
 .estimate-title-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.estimate-title-row h1{margin:0}
+.record-action{position:relative}.record-warning{position:absolute;top:-10px;left:-9px;z-index:1;font-size:18px;line-height:1}.button.primary.record-inactive{background:#a2a2a2;border-color:#a2a2a2;box-shadow:none;color:#fff;cursor:help}.button.primary.record-inactive:hover:not(:disabled){background:#8d8d8d;border-color:#8d8d8d}
+.estimate-field input[aria-invalid="true"]{border-color:#b83a3a;box-shadow:0 0 0 2px #ffdedb}.summary-row.soft-highlight{background:#f3f3f1;border-radius:7px;padding:10px;margin:4px 0;color:#444;font-weight:700}.summary-row.soft-highlight b{font-size:13px;color:#333}
+.status.paused{background:#fff1d6;color:#8a5714}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .estimate-progress-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;color:#666;font-size:13px}
 .estimate-progress-edit{border:1px solid #1e1e1e;background:#1e1e1e;color:#fff;border-radius:8px;padding:7px 13px;min-height:32px;font-size:12px;font-weight:800;line-height:1.2}
 .estimate-progress-edit:hover{background:#424242;border-color:#424242}

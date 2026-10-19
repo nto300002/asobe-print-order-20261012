@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAction, emptyState, filterOrders, completedForOrder, assistanceDuration, unreviewedSessions } from '../lib/actions.mjs';
+import { applyAction, emptyState, filterOrders, completedForOrder, assistanceDuration, unreviewedSessions, workStatusForOrder } from '../lib/actions.mjs';
 import { calculateEstimate } from '../lib/estimate.mjs';
 
 const order = {
@@ -78,6 +78,7 @@ test('タイマー完了は工程時間と人数だけを反映し、制作実�
   state = applyAction(state, { type: 'session.phase.pause', sessionId: 'timer', phase: 'print' }, 32000);
   state = applyAction(state, { type: 'session.phase.start', sessionId: 'timer', phase: 'print' }, 42000);
   state = applyAction(state, { type: 'session.phase.pause', sessionId: 'timer', phase: 'print' }, 72000);
+  state = applyAction(state, { type: 'session.phase.set', sessionId: 'timer', phase: 'adjustment', minutes: 1 }, 72500);
   state = applyAction(state, { type: 'session.phase.set', sessionId: 'timer', phase: 'press', minutes: 3 }, 73000);
   state = applyAction(state, { type: 'session.finish', sessionId: 'timer' }, 121000);
   assert.equal(state.sessions[0].status, 'finished');
@@ -99,11 +100,14 @@ test('制作実績には注文内容、工程時間、人数、完了枚数を�
   const input = { bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 1, workers: 2, plateMinutes: 1 };
   state = run(emptyState(), { type: 'order.create', order: { ...order, orderInput: input } });
   assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 }), /各工程の作業時間/);
-  state = run(state, { type: 'estimate.save', orderId: 'o1', input: { ...input, adjustmentMinutes: 0, printMinutes: 0, pressMinutes: 0 } });
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input: { ...input, adjustmentMinutes: 0, printMinutes: 1, pressMinutes: 1 } });
+  assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 }), /0より大きい/);
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input: { ...input, adjustmentMinutes: 1, printMinutes: 1, pressMinutes: 1 } });
   assert.throws(() => run(state, { type: 'record.create', orderId: 'o1' }), /完了枚数/);
   state = run(state, { type: 'record.create', id: 'manual', orderId: 'o1', completedQuantity: 1 });
-  assert.equal(state.sessions[0].durationOverrideMs, 60000);
+  assert.equal(state.sessions[0].durationOverrideMs, 240000);
   assert.equal(state.sessions[0].people, 2);
+  assert.equal(workStatusForOrder(state, 'o1'), '未着手');
 });
 
 test('注文内容が未入力でもタイマーは終了でき、実績の記録だけを拒否する', () => {
@@ -124,6 +128,25 @@ test('製版時間は中断後に手入力でき、再開後の時間も加算�
   state = applyAction(state, { type: 'session.resume', sessionId: 'timer' }, 4000);
   state = applyAction(state, { type: 'session.finish', sessionId: 'timer' }, 64000);
   assert.equal(state.orders[0].orderInput.plateMinutes, 4);
+});
+
+test('作業の4状態はタイマー操作で切り替わり、手動実績だけでは完了にならない', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  assert.equal(workStatusForOrder(state, 'o1'), '未着手');
+  state = applyAction(state, { type: 'session.start', id: 'timer', orderId: 'o1' }, 1000);
+  assert.equal(workStatusForOrder(state, 'o1'), '着手中');
+  state = applyAction(state, { type: 'session.pause', sessionId: 'timer' }, 2000);
+  assert.equal(workStatusForOrder(state, 'o1'), '中断');
+  assert.deepEqual(filterOrders(state, { status: 'paused' }).map((entry) => entry.id), ['o1']);
+  state = applyAction(state, { type: 'session.finish', sessionId: 'timer' }, 3000);
+  assert.equal(workStatusForOrder(state, 'o1'), '完了');
+});
+
+test('作業人数の上限は6人', () => {
+  let state = run(emptyState(), { type: 'order.create', order });
+  state = run(state, { type: 'session.start', id: 'six', orderId: 'o1', people: 6 });
+  assert.equal(state.sessions[0].people, 6);
+  assert.throws(() => run(state, { type: 'session.start', id: 'seven', orderId: 'o1', people: 7 }), /1〜6人/);
 });
 
 test('作業完了で進捗を加算し、超過なら状態を変えない', () => {
