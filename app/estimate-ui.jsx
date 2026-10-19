@@ -1,44 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { calculateEstimate, defaultEstimateSettings, evaluateMaterialFormula, recalculateEstimateWork } from '../lib/estimate.mjs';
+import { calculateEstimate, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
 import { completedForOrder, workStatusForOrder } from '../lib/actions.mjs';
 import { progress, totalQuantity } from '../lib/domain.mjs';
 import { formatWorkMinutes, MinuteWheelPicker } from './minute-wheel.jsx';
 
 const yen = (value) => value == null ? '—' : `¥${Math.round(value).toLocaleString('ja-JP')}`;
-const number = (value) => Number(value) || 0;
 const field = (label, child) => <label className="estimate-field"><span>{label}</span>{child}</label>;
-
-export function EstimateSettings({ state, onSend }) {
-  const [draft, setDraft] = useState(() => structuredClone(state.estimateSettings || defaultEstimateSettings()));
-  const [error, setError] = useState('');
-  const change = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }));
-  const row = (key, index, patch) => setDraft((previous) => ({ ...previous, [key]: previous[key].map((item, i) => i === index ? { ...item, ...patch } : item) }));
-  const remove = (key, index) => change(key, draft[key].filter((_, i) => i !== index));
-  const save = async () => {
-    try {
-      for (const material of draft.materials) evaluateMaterialFormula(material.formula, { 単価: number(material.unitYen), 枚数: 2, 刷り直し枚数: 0, 色数: 1, 箇所数: 1, 版数: 1 });
-      const ok = await onSend({ type: 'estimate.settings.save', settings: draft }, { notice: '見積設定を保存しました' });
-      if (ok) setError('');
-    } catch (e) { setError(e.message); }
-  };
-  return <><div className="page-heading"><div><p className="eyebrow">ESTIMATE SETTINGS</p><h1>見積設定</h1><p>料金・材料・作業時間の基準値を登録します。</p></div><button className="button primary" onClick={save}>設定を保存</button></div>
-    {error && <p className="error-text" role="alert">{error}</p>}
-    <section className="panel"><h2>目標と基本料金</h2><div className="estimate-input-grid">
-      {field('目標時給（円/人時）', <input type="number" min="0" value={draft.targetHourlyYen} onChange={(e) => change('targetHourlyYen', e.target.value)} />)}
-      {field('稼働人数（人・最大6人）', <input type="number" min="1" max="6" value={draft.workers} onChange={(e) => change('workers', e.target.value)} />)}
-      {field('ミス率（例: 0.05）', <input type="number" min="0" step="0.01" value={draft.mistakeRate} onChange={(e) => change('mistakeRate', e.target.value)} />)}
-      {field('製版代の販売価格（円/版）', <input type="number" min="0" value={draft.plateSaleYen} onChange={(e) => change('plateSaleYen', e.target.value)} />)}
-      {field('プリント時間（分/色・箇所・枚）', <input type="number" min="0" step="0.1" value={draft.printMinutesPerUnit} onChange={(e) => change('printMinutesPerUnit', e.target.value)} />)}
-      {field('プレス〜梱包時間（分/枚）', <input type="number" min="0" step="0.1" value={draft.pressMinutesPerItem} onChange={(e) => change('pressMinutesPerItem', e.target.value)} />)}
-      {field('サイズ調整時間（分/回）', <input type="number" min="0" step="0.1" value={draft.adjustmentMinutes} onChange={(e) => change('adjustmentMinutes', e.target.value)} />)}
-      {field('サイズ調整の間隔（枚）', <input type="number" min="1" value={draft.adjustmentEvery} onChange={(e) => change('adjustmentEvery', e.target.value)} />)}
-    </div></section>
-    <section className="panel"><div className="section-head"><h2>プリント単価</h2><button className="button" onClick={() => change('printTiers', [...draft.printTiers, { from: '', yen: 500 }])}>＋ 段階を追加</button></div><p className="muted">注文枚数以下で最大の開始枚数を適用します。1枚から順に登録してください。</p><div className="estimate-list">{draft.printTiers.map((tier, i) => <div className="estimate-list-row" key={i}>{field('開始枚数', <input type="number" min="1" value={tier.from} onChange={(e) => row('printTiers', i, { from: e.target.value })} />)}{field('単価（円）', <input type="number" min="0" value={tier.yen} onChange={(e) => row('printTiers', i, { yen: e.target.value })} />)}<button className="button" onClick={() => remove('printTiers', i)}>削除</button></div>)}</div></section>
-    <section className="panel"><div className="section-head"><h2>よく使うボディ</h2><button className="button" onClick={() => change('bodies', [...draft.bodies, { id: crypto.randomUUID(), name: '', costYen: 0, saleYen: 0, memo: '' }])}>＋ ボディを追加</button></div><div className="estimate-list">{draft.bodies.map((body, i) => <div className="estimate-list-row body-row" key={body.id}>{field('ボディ名', <input value={body.name} onChange={(e) => row('bodies', i, { name: e.target.value })} />)}{field('仕入れ単価', <input type="number" min="0" value={body.costYen} onChange={(e) => row('bodies', i, { costYen: e.target.value })} />)}{field('販売単価', <input type="number" min="0" value={body.saleYen} onChange={(e) => row('bodies', i, { saleYen: e.target.value })} />)}{field('メモ', <input value={body.memo || ''} onChange={(e) => row('bodies', i, { memo: e.target.value })} />)}<button className="button" onClick={() => remove('bodies', i)}>削除</button></div>)}</div></section>
-    <section className="panel"><div className="section-head"><h2>材料費と計算式</h2><button className="button" onClick={() => change('materials', [...draft.materials, { id: crypto.randomUUID(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }])}>＋ 材料を追加</button></div><p className="muted">使用できる値: 単価、枚数、刷り直し枚数、色数、箇所数、版数。四則演算と括弧を入力できます。</p><div className="estimate-list">{draft.materials.map((material, i) => <div className="estimate-list-row material-row" key={material.id}>{field('材料名', <input value={material.name} onChange={(e) => row('materials', i, { name: e.target.value })} />)}{field('単価（円）', <input type="number" min="0" value={material.unitYen} onChange={(e) => row('materials', i, { unitYen: e.target.value })} />)}{field('計算式', <input value={material.formula} onChange={(e) => row('materials', i, { formula: e.target.value })} />)}{field('メモ', <input value={material.memo || ''} onChange={(e) => row('materials', i, { memo: e.target.value })} />)}<button className="button" onClick={() => remove('materials', i)}>削除</button></div>)}</div></section><button className="button primary" onClick={save}>設定を保存</button></>;
-}
 
 export function EstimateDetail({ order, state, onNavigate, onSend, onModal, clock }) {
   const settings = useMemo(() => state.estimateSettings || defaultEstimateSettings(), [state.estimateSettings]);

@@ -64,6 +64,8 @@ test('段階料金は開始枚数以下で最大の段階を選ぶ', () => {
   assert.equal(calculateEstimate(input(9), s).sales.printUnitYen, 700);
   assert.equal(calculateEstimate(input(12), s).sales.printUnitYen, 600);
   assert.equal(calculateEstimate(input(30), s).sales.printUnitYen, 400);
+  s.printTiers.reverse();
+  assert.equal(calculateEstimate(input(12), s).sales.printUnitYen, 600);
   assert.equal(calculateEstimate({ ...input(12), printTierFrom: 30 }, s).sales.printUnitYen, 400);
   assert.throws(() => calculateEstimate({ ...input(12), printTierFrom: 99 }, s), /料金段階/);
   s.printTiers[1].from = 1;

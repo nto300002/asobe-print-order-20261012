@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions, workStaffCountForOrder, workStatusForOrder } from '../lib/actions.mjs';
-import { EstimateDetail, EstimateSettings } from './estimate-ui.jsx';
+import { EstimateDetail } from './estimate-ui.jsx';
+import { EstimateSettings } from './settings-ui.jsx';
 import { calculatedBodySaleYen, defaultEstimateSettings } from '../lib/estimate.mjs';
 import { getOrderHourlyPerformance } from '../lib/performance.mjs';
 
