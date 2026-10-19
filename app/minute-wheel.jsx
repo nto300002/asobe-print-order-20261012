@@ -40,6 +40,6 @@ export function MinuteWheelPicker({ label, value, mode, onChange, invalid }) {
     <div className="minute-wheel-columns">
       {mode === 'hours' ? <><WheelColumn label="時間" value={Math.floor(minutes / 60)} onChange={(hours) => change(hours * 60 + minutes % 60)} /><WheelColumn label="分" value={minutes % 60} max={59} onChange={(minute) => change(Math.floor(minutes / 60) * 60 + minute)} /></> : <WheelColumn label="分" value={minutes} onChange={change} />}
     </div>
-    <label className="minute-direct">分数を直接入力<input type="number" min="0" step="1" inputMode="numeric" value={value ?? ''} aria-label={`${label}の分数を直接入力`} aria-invalid={invalid || undefined} onChange={(event) => onChange(event.target.value)} /></label>
+    <label className="minute-direct">分数を直接入力<input type="text" inputMode="numeric" pattern="[0-9]*" value={value ?? ''} aria-label={`${label}の分数を直接入力`} aria-invalid={invalid || undefined} onChange={(event) => { if (/^\d*$/.test(event.target.value)) onChange(event.target.value); }} /></label>
   </div>;
 }
