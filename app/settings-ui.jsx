@@ -1,9 +1,11 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { defaultEstimateSettings, evaluateMaterialFormula } from '../lib/estimate.mjs';
+import { calculatedBodySaleYen, defaultEstimateSettings, evaluateMaterialFormula } from '../lib/estimate.mjs';
 
 const number = (value) => Number(value) || 0;
+const bodySale = (costYen) => costYen !== '' && costYen != null && Number.isSafeInteger(Number(costYen)) && Number(costYen) >= 0
+  ? calculatedBodySaleYen(costYen) : '';
 const field = (label, child) => <label className="estimate-field"><span>{label}</span>{child}</label>;
 const BASIC_FIELDS = [
   { key: 'targetHourlyYen', label: '目標時給（円/人時）', min: 0 },
@@ -29,13 +31,17 @@ function SortableSetting({ group, index, label, className, drag, handleProps, ch
 }
 
 export function EstimateSettings({ state, onSend }) {
-  const [draft, setDraft] = useState(() => structuredClone(state.estimateSettings || defaultEstimateSettings()));
+  const [draft, setDraft] = useState(() => {
+    const settings = structuredClone(state.estimateSettings || defaultEstimateSettings());
+    return { ...settings, bodies: settings.bodies.map((body) => ({ ...body, saleYen: bodySale(body.costYen) })) };
+  });
   const [error, setError] = useState('');
   const [drag, setDrag] = useState(null);
   const [reordered, setReordered] = useState(false);
   const dragRef = useRef(null);
   const change = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }));
   const row = (key, index, patch) => setDraft((previous) => ({ ...previous, [key]: previous[key].map((item, i) => i === index ? { ...item, ...patch } : item) }));
+  const changeBodyCost = (index, costYen) => row('bodies', index, { costYen, saleYen: bodySale(costYen) });
   const remove = (key, index) => change(key, draft[key].filter((_, i) => i !== index));
   const move = (group, from, to) => {
     if (from === to) return;
@@ -103,6 +109,6 @@ export function EstimateSettings({ state, onSend }) {
       })}
     </div></section>
     <section className="panel"><div className="section-head"><h2>プリント単価</h2><button className="button" onClick={() => change('printTiers', [...draft.printTiers, { from: '', yen: 500 }])}>＋ 段階を追加</button></div><p className="muted">開始枚数1を含め、重複しない枚数で登録してください。並び順は自由に変更できます。</p><div className="estimate-list">{draft.printTiers.map((tier, index) => <SortableSetting key={index} group="printTiers" index={index} label={`${tier.from || '新しい'}枚からのプリント単価`} className="estimate-list-row" drag={drag} handleProps={handleProps}>{field('開始枚数', <input type="number" min="1" value={tier.from} onChange={(event) => row('printTiers', index, { from: event.target.value })} />)}{field('単価（円）', <input type="number" min="0" value={tier.yen} onChange={(event) => row('printTiers', index, { yen: event.target.value })} />)}<button className="button" onClick={() => remove('printTiers', index)}>削除</button></SortableSetting>)}</div></section>
-    <section className="panel"><div className="section-head"><h2>よく使うボディ</h2><button className="button" onClick={() => change('bodies', [...draft.bodies, { id: crypto.randomUUID(), name: '', costYen: 0, saleYen: 0, memo: '' }])}>＋ ボディを追加</button></div><div className="estimate-list">{draft.bodies.map((body, index) => <SortableSetting key={body.id} group="bodies" index={index} label={body.name || '新しいボディ'} className="estimate-list-row body-row" drag={drag} handleProps={handleProps}>{field('ボディ名', <input value={body.name} onChange={(event) => row('bodies', index, { name: event.target.value })} />)}{field('仕入れ単価', <input type="number" min="0" value={body.costYen} onChange={(event) => row('bodies', index, { costYen: event.target.value })} />)}{field('販売単価', <input type="number" min="0" value={body.saleYen} onChange={(event) => row('bodies', index, { saleYen: event.target.value })} />)}{field('メモ', <input value={body.memo || ''} onChange={(event) => row('bodies', index, { memo: event.target.value })} />)}<button className="button" onClick={() => remove('bodies', index)}>削除</button></SortableSetting>)}</div></section>
+    <section className="panel"><div className="section-head"><h2>よく使うボディ</h2><button className="button" onClick={() => change('bodies', [...draft.bodies, { id: crypto.randomUUID(), name: '', costYen: '', saleYen: '', memo: '' }])}>＋ ボディを追加</button></div><p className="muted">販売単価は仕入れ単価 × 3.5 × 0.7 から自動計算します。各段階で円未満を切り捨てます。</p><div className="estimate-list">{draft.bodies.map((body, index) => <SortableSetting key={body.id} group="bodies" index={index} label={body.name || '新しいボディ'} className="estimate-list-row body-row" drag={drag} handleProps={handleProps}>{field('ボディ名', <input value={body.name} onChange={(event) => row('bodies', index, { name: event.target.value })} />)}{field('仕入れ単価', <input type="number" min="0" step="1" value={body.costYen} onChange={(event) => changeBodyCost(index, event.target.value)} />)}{field('販売単価（自動計算）', <input type="number" min="0" value={body.saleYen} readOnly />)}{field('メモ', <input value={body.memo || ''} onChange={(event) => row('bodies', index, { memo: event.target.value })} />)}<button className="button" onClick={() => remove('bodies', index)}>削除</button></SortableSetting>)}</div></section>
     <section className="panel"><div className="section-head"><h2>材料費と計算式</h2><button className="button" onClick={() => change('materials', [...draft.materials, { id: crypto.randomUUID(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }])}>＋ 材料を追加</button></div><p className="muted">使用できる値: 単価、枚数、刷り直し枚数、色数、箇所数、版数。四則演算と括弧を入力できます。</p><div className="estimate-list">{draft.materials.map((material, index) => <SortableSetting key={material.id} group="materials" index={index} label={material.name || '新しい材料'} className="estimate-list-row material-row" drag={drag} handleProps={handleProps}>{field('材料名', <input value={material.name} onChange={(event) => row('materials', index, { name: event.target.value })} />)}{field('単価（円）', <input type="number" min="0" value={material.unitYen} onChange={(event) => row('materials', index, { unitYen: event.target.value })} />)}{field('計算式', <input value={material.formula} onChange={(event) => row('materials', index, { formula: event.target.value })} />)}{field('メモ', <input value={material.memo || ''} onChange={(event) => row('materials', index, { memo: event.target.value })} />)}<button className="button" onClick={() => remove('materials', index)}>削除</button></SortableSetting>)}</div></section><button className="button primary" onClick={save}>設定を保存</button></>;
 }

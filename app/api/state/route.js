@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { applyAction, emptyState } from '../../../lib/actions.mjs';
+import { includeCatalogBodies } from '../../../lib/estimate.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +11,9 @@ const json = (body, status = 200) => Response.json(body, {
 
 async function readState() {
   const row = await env.DB.prepare('SELECT revision, data FROM app_state WHERE id = 1').first();
-  return row ? { revision: Number(row.revision), state: JSON.parse(row.data) } : { revision: 0, state: emptyState() };
+  const state = row ? JSON.parse(row.data) : emptyState();
+  state.estimateSettings = includeCatalogBodies(state.estimateSettings);
+  return { revision: row ? Number(row.revision) : 0, state };
 }
 
 export async function GET() {

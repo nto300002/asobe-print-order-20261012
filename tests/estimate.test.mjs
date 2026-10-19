@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatedBodySaleYen, calculateEstimate, calculateActualHourly, evaluateMaterialFormula, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
+import { calculatedBodySaleYen, calculateEstimate, calculateActualHourly, catalogBodies, defaultEstimateSettings, evaluateMaterialFormula, includeCatalogBodies, recalculateEstimateWork } from '../lib/estimate.mjs';
 
 test('ボディ販売単価は仕入れ単価に3.5、次に0.7を掛け、各段階で円未満を切り捨てる', () => {
   assert.equal(calculatedBodySaleYen(441), 1080);
   assert.equal(calculatedBodySaleYen(13), 31);
+  assert.equal(calculatedBodySaleYen(800), 1960);
   assert.equal(calculatedBodySaleYen(0), 0);
   assert.throws(() => calculatedBodySaleYen(-1), /仕入れ単価/);
   assert.throws(() => calculatedBodySaleYen(1.5), /仕入れ単価/);
@@ -13,9 +14,9 @@ test('ボディ販売単価は仕入れ単価に3.5、次に0.7を掛け、各�
 const settings = () => ({ ...defaultEstimateSettings(), bodies: [{ id: 'b1', name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '' }] });
 const input = (quantity = 2) => ({ bodyId: 'b1', quantity, colors: 1, locations: 1, plates: 1, plateMinutes: 15 });
 
-test('よく使うボディの初期値は指定された8種類で、見積にも使える', () => {
+test('従来の8種類と指定シートの48種類をよく使うボディに登録する', () => {
   const defaults = defaultEstimateSettings();
-  assert.deepEqual(defaults.bodies.map(({ name, costYen, saleYen, memo }) => ({ name, costYen, saleYen, memo })), [
+  assert.deepEqual(defaults.bodies.slice(0, 8).map(({ name, costYen, saleYen, memo }) => ({ name, costYen, saleYen, memo })), [
     { name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '参考上代×35%' },
     { name: '5001 カラー S〜XL', costYen: 476, saleYen: 880, memo: '参考上代×35%' },
     { name: '5001 白 XXL以上', costYen: 553, saleYen: 1100, memo: '参考上代×35%' },
@@ -25,8 +26,21 @@ test('よく使うボディの初期値は指定された8種類で、見積に�
     { name: 'パーカー・スウェット', costYen: 1782, saleYen: 2200, memo: '5618-01 S〜XL 実際の卸価格' },
     { name: '持ち込み（ボディなし）', costYen: 0, saleYen: 0, memo: '' },
   ]);
-  assert.equal(new Set(defaults.bodies.map(({ id }) => id)).size, 8);
+  assert.equal(catalogBodies().length, 48);
+  assert.equal(defaults.bodies.length, 56);
+  assert.equal(new Set(defaults.bodies.map(({ id }) => id)).size, 56);
+  assert.deepEqual(defaults.bodies.find(({ id }) => id === 'sheet-row-18'), { id: 'sheet-row-18', name: '5900-01 / ホワイト・カラー / S〜XL', costYen: 312, saleYen: 764, memo: '' });
+  assert.equal(defaults.bodies.find(({ id }) => id === 'sheet-row-69').costYen, 2569);
   assert.equal(calculateEstimate({ ...input(), bodyId: defaults.bodies[0].id }, defaults).sales.body, 1760);
+});
+
+test('登録済み設定へのシート追加は一度だけ行い、その後の削除を維持する', () => {
+  const previous = { ...defaultEstimateSettings(), bodyCatalogVersion: undefined, bodies: defaultEstimateSettings().bodies.slice(0, 8) };
+  const imported = includeCatalogBodies(previous);
+  assert.equal(imported.bodies.length, 56);
+  assert.equal(includeCatalogBodies(imported), imported);
+  const removed = { ...imported, bodies: imported.bodies.filter(({ id }) => id !== 'sheet-row-18') };
+  assert.equal(includeCatalogBodies(removed), removed);
 });
 
 test('注文ごとの自由入力ボディ・プリント単価・材料を見積に反映する', () => {
