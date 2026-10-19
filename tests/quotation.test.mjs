@@ -17,3 +17,13 @@ test('保存済みオーダーのお見積もりは詳細画面と同じ売上�
   assert.equal(quote.result.sales.total, result.sales.total);
   assert.equal(quote.amounts.total, Math.round(result.sales.total) + Math.floor(Math.round(result.sales.total) * 0.1));
 });
+
+test('製版のみの見積書には製版売上だけを計上する', () => {
+  const settings = defaultEstimateSettings();
+  const input = { kind: 'plate-only', quantity: 0, colors: 0, locations: 0, plates: 2 };
+  const quote = quotationForOrder({ customerName: '製版', orderInput: input }, settings);
+  assert.equal(quote.result.sales.total, 12000);
+  assert.equal(quote.result.sales.body, 0);
+  assert.equal(quote.result.sales.print, 0);
+  assert.deepEqual(quote.amounts, { subtotal: 12000, tax: 1200, total: 13200 });
+});

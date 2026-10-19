@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
+import { financialRows, isDueSoon, isPlateOnly, orderTargetQuantity, orderUnit, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions, workStaffCountForOrder, workStatusForOrder } from '../lib/actions.mjs';
 import { EstimateDetail } from './estimate-ui.jsx';
 import { EstimateSettings } from './settings-ui.jsx';
@@ -62,7 +62,7 @@ export default function Dashboard() {
         if (body.code === 'CONFLICT') {
           setSnapshot({ revision: body.revision, state: body.state });
           setNotice(body.error);
-        } else if (body.error?.includes('総枚数を超えています')) {
+        } else if (body.error?.includes('総枚数を超えています') || body.error?.includes('予定版数を超えています')) {
           setModal({ type: 'overflow', orderId: action.orderId || snapshot.state.sessions.find((s) => s.id === action.sessionId)?.orderId });
         } else setNotice(body.error || '保存に失敗しました');
         return false;
@@ -130,7 +130,7 @@ export default function Dashboard() {
         {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
         {modal.type === 'confirmWorkStarted' && <div><p className="eyebrow">制作実績の確認</p><h2>作業に着手しましたか？</h2><p className="muted">このオーダーは「未着手」です。作業に着手している場合は制作実績の記録へ進んでください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>いいえ、戻る</button><button className="button primary" onClick={() => { const confirm = modal.onConfirm; setModal(null); confirm(); }}>はい、記録を続ける</button></div></div>}
         {modal.type === 'createRecord' && <CreateRecord order={state.orders.find((entry) => entry.id === modal.orderId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'record.create', id: uid(), orderId: modal.orderId, ...values }, { notice: '制作実績を記録しました' })) setModal(null); }} />}
-        {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>総枚数を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。品目の枚数を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>総枚数を修正</button></div></div>}
+        {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>{isPlateOnly(state.orders.find((entry) => entry.id === modal.orderId)) ? '予定版数' : '総枚数'}を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。注文の数量を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>予定数量を修正</button></div></div>}
         {modal.type === 'delete' && <div>
           <p className="eyebrow">オーダーの削除</p>
           <h2>「{state.orders.find((entry) => entry.id === modal.orderId)?.customerName}」を削除しますか？</h2>
@@ -142,7 +142,7 @@ export default function Dashboard() {
           <p className="muted" role="status">{modal.deleteHistory ? '選択中：このオーダーの制作履歴と進行中・停止中の作業も削除します。' : '制作履歴と進行中・停止中の作業は残します。'}</p>
           <div className="modal-actions"><button className="button" onClick={() => setModal(null)}>キャンセル</button><button className="button danger" onClick={async () => { if (await send({ type: 'order.delete', orderId: modal.orderId, deleteHistory: Boolean(modal.deleteHistory) }, { notice: 'オーダーを削除しました' })) { setModal(null); if (section === 'detail') router.push('/orders'); } }}>{modal.deleteHistory ? 'オーダーと制作履歴を削除する' : 'オーダーを削除する'}</button></div>
         </div>}
-        {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
+        {modal.type === 'record' && <RecordEditor session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((session) => session.id === modal.sessionId)?.orderId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'session.update', sessionId: modal.sessionId, ...values }, { notice: '制作実績を更新しました' })) setModal(null); }} />}
         {modal.type === 'recordDetail' && <RecordDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((session) => session.id === modal.sessionId)?.orderId)} onClose={() => setModal(null)} onReview={async () => { if (await send({ type: 'session.review', sessionId: modal.sessionId }, { notice: '制作実績を確認済みにしました' })) setModal(null); }} />}
         {modal.type === 'deleteRecord' && <div>
           <p className="eyebrow">制作実績の削除</p>
@@ -160,7 +160,7 @@ function Home({ state, orders, onNavigate, onWork, onDelete }) {
   const counts = { '未着手': 0, '着手中': 0, '中断': 0, '完了': 0, soon: 0 };
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
   orders.forEach((order) => {
-    const total = totalQuantity(order.items), done = completedForOrder(state, order.id);
+    const total = orderTargetQuantity(order), done = completedForOrder(state, order.id);
     counts[workStatusForOrder(state, order.id)]++;
     if (done < total && isDueSoon(order.dueDate, today)) counts.soon++;
   });
@@ -184,7 +184,7 @@ function Orders({ state, onNavigate, onWork, onDelete }) {
 
 function OrderTable({ orders, state, onNavigate, onWork, onDelete, compact }) {
   return <div className="table-scroll"><table className="data-table"><thead><tr><th>顧客名</th><th>内容</th><th>プリント方法</th><th>納期</th>{!compact && <th>引き渡し日</th>}<th>進捗</th><th>操作</th></tr></thead><tbody>{orders.map((order) => {
-    const info = progress(totalQuantity(order.items), completedForOrder(state, order.id));
+    const info = progress(orderTargetQuantity(order), completedForOrder(state, order.id), orderUnit(order));
     const status = workStatusForOrder(state, order.id);
     return <tr key={order.id}><td><button className="row-link" onClick={() => onNavigate(`/orders/${order.id}`)}>{order.customerName}</button></td><td>{order.content || '—'}</td><td>{order.printMethod || '—'}</td><td>{order.dueDate || '—'}</td>{!compact && <td>{order.handoffDate || '—'}</td>}<td><span className={`status ${status === '完了' ? 'done' : status === '着手中' ? 'doing' : status === '中断' ? 'paused' : ''}`}>{status}</span><small className="progress-count">{info.text}</small></td><td><div className="row-actions"><button onClick={() => onNavigate(`/orders/${order.id}`)}>詳細</button><button onClick={() => onWork(order.id)}>作業タイマーを開く</button><button className="delete-action" aria-label={`${order.customerName}を削除`} onClick={() => onDelete(order.id)}>削除</button></div></td></tr>;
   })}</tbody></table></div>;
@@ -208,7 +208,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
       ...(order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', costLines: [] }),
       items: order ? structuredClone(order.items) : [{ id: uid(), quantity: 1 }],
       orderInput: {
-        bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity,
+        kind: savedInput?.kind || 'print', bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity,
         colors: savedInput?.colors ?? 1, locations: savedInput?.locations ?? 1, plates: savedInput?.plates ?? 1,
         printTierFrom: savedInput?.printTierFrom ?? '',
         printUnitYen: savedInput?.printUnitYen ?? '',
@@ -224,6 +224,18 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     orderInput: { ...current.orderInput, [key]: value },
     items: key === 'quantity' && !legacyMultiple ? current.items.map((item, i) => i === 0 ? { ...item, quantity: value } : item) : current.items,
   }));
+  const chooseKind = (kind) => setForm((current) => {
+    const plateOnly = kind === 'plate-only';
+    const quantity = plateOnly ? 0 : Number(current.orderInput.quantity) > 0 ? current.orderInput.quantity : 1;
+    return {
+      ...current,
+      orderInput: { ...current.orderInput, kind, quantity,
+        colors: plateOnly ? 0 : Number(current.orderInput.colors) > 0 ? current.orderInput.colors : 1,
+        locations: plateOnly ? 0 : Number(current.orderInput.locations) > 0 ? current.orderInput.locations : 1,
+        plates: Number(current.orderInput.plates) > 0 ? current.orderInput.plates : 1 },
+      items: current.items.map((item, index) => index === 0 ? { ...item, quantity } : item),
+    };
+  });
   const setMaterial = (index, patch) => setForm((current) => ({
     ...current, orderInput: { ...current.orderInput, materials: current.orderInput.materials.map((item, i) => i === index ? { ...item, ...patch } : item) },
   }));
@@ -238,22 +250,23 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   const addMaterial = () => setInput('materials', [...form.orderInput.materials, { id: uid(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }]);
   const removeMaterial = (index) => setInput('materials', form.orderInput.materials.filter((_, i) => i !== index));
   const bodyPreset = settings.bodies.some((body) => body.id === form.orderInput.bodyId) ? form.orderInput.bodyId : '';
+  const plateOnly = form.orderInput.kind === 'plate-only';
   const save = (event) => { event.preventDefault(); onSave(form); };
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="注文内容と材料を登録します。" />
-    <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label={`内容${order ? '' : ' *'}`}><input required={!order} value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label={`プリント方法${order ? '' : ' *'}`}><input required={!order} value={form.printMethod} onChange={(e) => setField('printMethod', e.target.value)} /></Field><Field label={`納期${order ? '' : ' *'}`}><input type="date" required={!order} value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label={`引き渡し日${order ? '' : ' *'}`}><input type="date" required={!order} value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
+    <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="注文種別 *"><select value={form.orderInput.kind} disabled={legacyMultiple} onChange={(e) => chooseKind(e.target.value)}><option value="print">印刷込み</option><option value="plate-only">製版のみ</option></select></Field><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label={`内容${order ? '' : ' *'}`}><input required={!order} value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label={`プリント方法${!plateOnly && !order ? ' *' : ''}`}><input required={!plateOnly && !order} value={form.printMethod} onChange={(e) => setField('printMethod', e.target.value)} /></Field><Field label={`納期${order ? '' : ' *'}`}><input type="date" required={!order} value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label={`引き渡し日${order ? '' : ' *'}`}><input type="date" required={!order} value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
     <section className="panel form-panel"><h2>注文内容</h2><p className="muted">候補を選ぶと仕入れ単価が入ります。販売単価は仕入れ単価 × 3.5 の円未満を切り捨て、その金額 × 0.7 の円未満を切り捨てて自動計算します。</p>
       <div className="form-grid">
-        <Field label="ボディの候補"><select value={bodyPreset} onChange={(e) => chooseBody(e.target.value)}><option value="">自由入力</option>{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></Field>
+        {!plateOnly && <><Field label="ボディの候補"><select value={bodyPreset} onChange={(e) => chooseBody(e.target.value)}><option value="">自由入力</option>{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select></Field>
         <Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, bodyId: 'custom-body', body: { ...current.orderInput.body, id: 'custom-body', name: e.target.value } } }))} /></Field>
-        <Field label="枚数"><input type="number" min="0" disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
+        <Field label="枚数 *"><input type="number" min="1" required disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
         <Field label="仕入れ単価（円）"><input type="number" min="0" step="1" required value={form.orderInput.body.costYen} onChange={(e) => setInput('body', withCalculatedSale({ ...form.orderInput.body, costYen: e.target.value }))} /></Field>
         <Field label="販売単価（円・自動計算）"><input type="number" min="0" value={form.orderInput.body.saleYen} readOnly /></Field>
         <Field label="ボディのメモ"><input value={form.orderInput.body.memo || ''} onChange={(e) => setInput('body', { ...form.orderInput.body, memo: e.target.value })} /></Field>
-        <Field label="色数"><input type="number" min="0" value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
-        <Field label="プリント箇所数"><input type="number" min="0" value={form.orderInput.locations} onChange={(e) => setInput('locations', e.target.value)} /></Field>
-        <Field label="版数"><input type="number" min="0" value={form.orderInput.plates} onChange={(e) => setInput('plates', e.target.value)} /></Field>
-        <Field label="プリント単価の候補"><select value={form.orderInput.printTierFrom} onChange={(e) => { setInput('printTierFrom', e.target.value); setInput('printUnitYen', e.target.value === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === e.target.value)?.yen ?? ''); }}><option value="">枚数から自動選択・自由入力</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select></Field>
-        <Field label="プリント単価（円）"><input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={form.orderInput.printUnitYen} onChange={(e) => setInput('printUnitYen', e.target.value)} /></Field>
+        <Field label="色数 *"><input type="number" min="1" required value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
+        <Field label="プリント箇所数 *"><input type="number" min="1" required value={form.orderInput.locations} onChange={(e) => setInput('locations', e.target.value)} /></Field></>}
+        <Field label="版数 *"><input type="number" min="1" required value={form.orderInput.plates} onChange={(e) => setInput('plates', e.target.value)} /></Field>
+        {!plateOnly && <><Field label="プリント単価の候補"><select value={form.orderInput.printTierFrom} onChange={(e) => { setInput('printTierFrom', e.target.value); setInput('printUnitYen', e.target.value === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === e.target.value)?.yen ?? ''); }}><option value="">枚数から自動選択・自由入力</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select></Field>
+        <Field label="プリント単価（円）"><input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={form.orderInput.printUnitYen} onChange={(e) => setInput('printUnitYen', e.target.value)} /></Field></>}
       </div>{legacyMultiple && <p className="muted">既存の複数品目の合計枚数を表示しています。品目ごとの枚数は維持されます。</p>}
     </section>
     <section className="panel form-panel"><div className="section-head"><h2>材料</h2><button type="button" className="button" onClick={addMaterial}>＋ 材料を追加</button></div><p className="muted">設定済みの材料を選ぶか、材料名・費用・計算式を自由入力してください。</p>
@@ -307,7 +320,8 @@ function Records({ state, onModal }) {
   const [selected, setSelected] = useState(params.get('order') || '');
   const orders = state.orders.filter((order) => !order.deletedAt);
   const sessions = state.sessions.filter((session) => session.status === 'completed' && (!selected || session.orderId === selected)).sort((a, b) => b.completedAt - a.completedAt);
-  const sumSheets = sessions.reduce((sum, session) => sum + session.completedQuantity, 0);
+  const sumSheets = sessions.filter((session) => !isPlateOnly(state.orders.find((order) => order.id === session.orderId))).reduce((sum, session) => sum + session.completedQuantity, 0);
+  const sumPlates = sessions.filter((session) => isPlateOnly(state.orders.find((order) => order.id === session.orderId))).reduce((sum, session) => sum + session.completedQuantity, 0);
   const sumMs = sessions.reduce((sum, session) => sum + sessionDuration(session), 0);
   const selectedOrder = orders.find((entry) => entry.id === selected);
   const hourlyByOrder = new Map(orders.map((order) => [order.id, getOrderHourlyPerformance(order, state.sessions)]));
@@ -316,13 +330,13 @@ function Records({ state, onModal }) {
   return <><PageHeading eyebrow="WORK LOG" title="制作実績" description="オーダーごとの作業を確認し、必要に応じて記録を修正します。" />
     <div className="filters"><select aria-label="オーダーで絞り込み" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">すべてのオーダー</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.customerName} · {order.content}</option>)}</select><span>{sessions.length} 件の記録</span></div>
     {selectedOrder?.estimate && <section className="panel"><p className="eyebrow">HOURLY PERFORMANCE</p><h2>目標時給との比較</h2>{!actual ? <p className="muted">{selectedPerformance.reason}のため時給を算出できません。</p> : <><p className="muted">見積粗利を実績人時で割った参考値です。実際の材料費・請求額の変更は含みません。</p><div className="record-summary"><div><small>作業スタッフ人時</small><b>{actual.staffHours.toFixed(2)} 人時</b></div><div><small>職員補助人時</small><b>{actual.assistanceHours.toFixed(2)} 人時</b></div><div><small>合計人時</small><b>{actual.personHours.toFixed(2)} 人時</b></div><div><small>1人1時間あたり粗利</small><b>{actual.hourlyYen == null ? '—' : yen(actual.hourlyYen)}</b></div><div><small>目標時給</small><b>{yen(selectedOrder.estimate.settings.targetHourlyYen)}</b></div><div><small>判定</small><b>{actual.met == null ? '未算出' : actual.met ? '達成' : '未達'}</b></div></div></>}</section>}
-    <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div><div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div><div><small>1時間あたり</small><b>{sheetsPerHour(sumSheets, sumMs) ?? '—'} 枚</b></div></div>
-    <section className="panel"><p className="muted">目標時給の判定は、注文ごとの見積粗利と制作実績全体の人時から計算した参考値です。</p><div className="table-scroll"><table className="data-table"><thead><tr><th>目標時給達成</th><th>粗利 / 人時</th><th>日付</th><th>案件名</th><th>印刷枚数</th><th>作業時間(h)</th><th>作業スタッフ</th><th>職員補助</th><th>1時間あたり枚数</th><th>確認状態</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
+    <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div>{(sumPlates > 0 || (selectedOrder && isPlateOnly(selectedOrder))) && <div><small>完成版数</small><b>{sumPlates} 版</b></div>}<div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div>{selectedOrder && <div><small>1時間あたり</small><b>{sheetsPerHour(isPlateOnly(selectedOrder) ? sumPlates : sumSheets, sumMs) ?? '—'} {orderUnit(selectedOrder)}</b></div>}</div>
+    <section className="panel"><p className="muted">目標時給の判定は、注文ごとの見積粗利と制作実績全体の人時から計算した参考値です。</p><div className="table-scroll"><table className="data-table"><thead><tr><th>目標時給達成</th><th>粗利 / 人時</th><th>日付</th><th>案件名</th><th>完了数量</th><th>作業時間(h)</th><th>作業スタッフ</th><th>職員補助</th><th>1時間あたり</th><th>確認状態</th><th>操作</th></tr></thead><tbody>{sessions.map((session) => {
       const order = state.orders.find((entry) => entry.id === session.orderId);
       const ms = sessionDuration(session);
       const performance = hourlyByOrder.get(session.orderId);
       const met = performance?.actual?.met;
-      return <tr key={session.id}><td><span className={`record-target ${met == null ? 'unknown' : met ? 'met' : 'unmet'}`} title={performance?.reason || '注文全体の見積粗利と実績人時による判定'}>{met == null ? '未算出' : met ? '達成' : '未達'}</span></td><td><strong>{performance?.actual?.hourlyYen == null ? '—' : yen(performance.actual.hourlyYen)}</strong></td><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'}</strong></td><td><span className={session.reviewedAt ? 'record-reviewed' : 'record-unreviewed'}>{session.reviewedAt ? '確認済み' : '未確認'}</span></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
+      return <tr key={session.id}><td><span className={`record-target ${met == null ? 'unknown' : met ? 'met' : 'unmet'}`} title={performance?.reason || '注文全体の見積粗利と実績人時による判定'}>{met == null ? '未算出' : met ? '達成' : '未達'}</span></td><td><strong>{performance?.actual?.hourlyYen == null ? '—' : yen(performance.actual.hourlyYen)}</strong></td><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity} {orderUnit(order)}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'} {orderUnit(order)}</strong></td><td><span className={session.reviewedAt ? 'record-reviewed' : 'record-unreviewed'}>{session.reviewedAt ? '確認済み' : '未確認'}</span></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
     })}</tbody></table>{sessions.length === 0 && <Empty message="制作実績はまだありません。" />}</div></section></>;
 }
 
@@ -339,7 +353,7 @@ function WorkDetail({ session, order, clock, onSend, onClose }) {
   if (!session) return null;
   const ms = sessionDuration(session, clock);
   const assisting = session.assistanceSegments?.some((segment) => segment.endedAt == null);
-  const phases = [['adjustment', 'サイズ調整'], ['print', 'プリント'], ['press', 'ヒートプレス〜検品〜梱包']];
+  const phases = isPlateOnly(order) ? [] : [['adjustment', 'サイズ調整'], ['print', 'プリント'], ['press', 'ヒートプレス〜検品〜梱包']];
   return <><p className="eyebrow">WORK TIMER</p><h2>{order?.customerName || '作業詳細'}</h2><p className="muted">タイマーを完了すると、工程別の時間と人数がオーダー詳細に反映されます。制作実績は別に記録してください。</p>
     <strong>製版</strong><div className="work-clock">{prettyTime(ms)}<small>{session.status === 'paused' ? '中断中' : '計測中'}</small></div><div className="work-control"><button className="button" onClick={() => onSend({ type: session.status === 'running' ? 'session.pause' : 'session.resume', sessionId: session.id })}>{session.status === 'running' ? '⏸ 作業を中断' : '▶ 再開'}</button><span>作業スタッフ {session.people} 人</span></div>
     <div className="work-phase"><Field label="製版時間を手入力（分・中断中に保存）"><input type="number" min="0" step="0.001" placeholder={(ms / 60000).toFixed(3)} value={manualMinutes.plate ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, plate: e.target.value }))} /></Field><button className="button" disabled={session.status !== 'paused' || manualMinutes.plate === undefined || manualMinutes.plate === ''} onClick={async () => { if (await onSend({ type: 'session.plate.set', sessionId: session.id, minutes: manualMinutes.plate })) setManualMinutes((current) => ({ ...current, plate: '' })); }}>製版時間を保存</button></div>
@@ -355,25 +369,27 @@ function CreateRecord({ order, onClose, onSave }) {
   const [count, setCount] = useState('');
   const [memo, setMemo] = useState('');
   const input = order?.orderInput || order?.estimate?.input;
-  const keys = ['plateMinutes', 'adjustmentMinutes', 'printMinutes', 'pressMinutes'];
+  const plateOnly = isPlateOnly(order);
+  const unit = orderUnit(order);
+  const keys = plateOnly ? ['plateMinutes'] : ['plateMinutes', 'adjustmentMinutes', 'printMinutes', 'pressMinutes'];
   const validTimes = keys.every((key) => input?.[key] !== '' && input?.[key] != null && Number.isFinite(Number(input[key])) && Number(input[key]) > 0);
   const totalMinutes = validTimes ? keys.reduce((sum, key) => sum + Number(input[key]), 0) : 0;
   const validPeople = input?.workers !== '' && input?.workers != null && Number.isInteger(Number(input.workers)) && Number(input.workers) >= 1 && Number(input.workers) <= 6;
-  const validOrder = Boolean(input?.bodyId && Number(input?.quantity) >= 1 && Number(input?.colors) >= 1 && Number(input?.locations) >= 1 && Number(input?.plates) >= 1);
-  return <><p className="eyebrow">WORK LOG</p><h2>制作実績を記録する</h2><p className="muted">オーダー詳細に保存された注文内容と作業時間・人員を使います。</p><div className="summary-row"><span>注文内容</span><b>{validOrder ? `${input.quantity}枚 · ${order.customerName}` : '未入力'}</b></div><div className="summary-row"><span>作業時間</span><b>{validTimes ? `${totalMinutes.toFixed(1)}分` : '未入力'}</b></div><div className="summary-row"><span>作業スタッフ</span><b>{validPeople ? `${input.workers}人` : '未入力'}</b></div>{(!validOrder || !validTimes || !validPeople) && <p className="error-text" role="alert">注文内容、全工程の作業時間（各工程0分より長い時間）、作業スタッフ人数（1〜6人）を詳細画面で入力・保存してください。</p>}<Field label="完了枚数 *"><input type="number" min="0" max={Number(input?.quantity) || undefined} required value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={!validOrder || !validTimes || !validPeople || count === ''} onClick={() => onSave({ completedQuantity: count, memo })}>記録する</button></div></>;
+  const validOrder = plateOnly ? Number(input?.plates) >= 1 : Boolean(input?.bodyId && Number(input?.quantity) >= 1 && Number(input?.colors) >= 1 && Number(input?.locations) >= 1 && Number(input?.plates) >= 1);
+  return <><p className="eyebrow">WORK LOG</p><h2>制作実績を記録する</h2><p className="muted">オーダー詳細に保存された注文内容と作業時間・人員を使います。</p><div className="summary-row"><span>注文内容</span><b>{validOrder ? `${plateOnly ? input.plates : input.quantity}${unit} · ${order.customerName}` : '未入力'}</b></div><div className="summary-row"><span>作業時間</span><b>{validTimes ? `${totalMinutes.toFixed(1)}分` : '未入力'}</b></div><div className="summary-row"><span>作業スタッフ</span><b>{validPeople ? `${input.workers}人` : '未入力'}</b></div>{(!validOrder || !validTimes || !validPeople) && <p className="error-text" role="alert">注文内容、{plateOnly ? '製版時間' : '全工程の作業時間'}（0分より長い時間）、作業スタッフ人数（1〜6人）を詳細画面で入力・保存してください。</p>}<Field label={`完了${unit}数 *`}><input type="number" min="0" max={Number(plateOnly ? input?.plates : input?.quantity) || undefined} required value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={!validOrder || !validTimes || !validPeople || count === ''} onClick={() => onSave({ completedQuantity: count, memo })}>記録する</button></div></>;
 }
-function RecordEditor({ session, onClose, onSave }) {
+function RecordEditor({ session, order, onClose, onSave }) {
   const [count, setCount] = useState(session?.completedQuantity ?? 0);
   const [hours, setHours] = useState(session ? (sessionDuration(session) / 3_600_000).toFixed(1) : 0);
   const [people, setPeople] = useState(session?.people ?? 1);
   const [staffHelp, setStaffHelp] = useState(session?.staffHelp ?? false);
   const [memo, setMemo] = useState(session?.memo ?? '');
   if (!session) return null;
-  return <><p className="eyebrow">EDIT WORK LOG</p><h2>制作実績を修正</h2><div className="form-grid"><Field label="印刷枚数"><input type="number" min="0" value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="作業時間（h）"><input type="number" min="0" step="0.1" value={hours} onChange={(e) => setHours(e.target.value)} /></Field><Field label="人数"><input type="number" min="1" max="6" value={people} onChange={(e) => setPeople(e.target.value)} /></Field></div><label className="checkbox"><input type="checkbox" checked={staffHelp} onChange={(e) => setStaffHelp(e.target.checked)} /> 職員補助あり</label><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" onClick={() => onSave({ completedQuantity: count, durationOverrideMs: Number(hours) * 3_600_000, people, staffHelp, memo })}>修正を保存</button></div></>;
+  return <><p className="eyebrow">EDIT WORK LOG</p><h2>制作実績を修正</h2><div className="form-grid"><Field label={isPlateOnly(order) ? '完成版数' : '印刷枚数'}><input type="number" min="0" value={count} onChange={(e) => setCount(e.target.value)} /></Field><Field label="作業時間（h）"><input type="number" min="0" step="0.1" value={hours} onChange={(e) => setHours(e.target.value)} /></Field><Field label="人数"><input type="number" min="1" max="6" value={people} onChange={(e) => setPeople(e.target.value)} /></Field></div><label className="checkbox"><input type="checkbox" checked={staffHelp} onChange={(e) => setStaffHelp(e.target.checked)} /> 職員補助あり</label><Field label="メモ"><textarea rows="3" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field><div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" onClick={() => onSave({ completedQuantity: count, durationOverrideMs: Number(hours) * 3_600_000, people, staffHelp, memo })}>修正を保存</button></div></>;
 }
 
 function RecordDetail({ session, order, onClose, onReview }) {
   if (!session) return null;
   const duration = sessionDuration(session);
-  return <><p className="eyebrow">WORK LOG DETAIL</p><h2>制作実績の詳細</h2><div className="record-detail"><div><span>顧客名</span><strong>{order?.customerName || '削除済みオーダー'}</strong></div><div><span>作業完了日</span><strong>{asDate(session.completedAt)}</strong></div><div><span>印刷枚数</span><strong>{session.completedQuantity} 枚</strong></div><div><span>作業時間</span><strong>{prettyTime(duration)}</strong></div><div><span>作業スタッフ</span><strong>{session.people} 人</strong></div><div><span>職員補助</span><strong>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)} 分` : session.staffHelp ? '時間未記録' : 'なし'}</strong></div><div><span>1時間あたりの枚数</span><strong>{sheetsPerHour(session.completedQuantity, duration) ?? '—'} 枚</strong></div><div><span>メモ</span><strong>{session.memo || '—'}</strong></div></div><div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button>{!session.reviewedAt && <button className="button primary" onClick={onReview}>確認済みにする</button>}</div></>;
+  return <><p className="eyebrow">WORK LOG DETAIL</p><h2>制作実績の詳細</h2><div className="record-detail"><div><span>顧客名</span><strong>{order?.customerName || '削除済みオーダー'}</strong></div><div><span>作業完了日</span><strong>{asDate(session.completedAt)}</strong></div><div><span>{isPlateOnly(order) ? '完成版数' : '印刷枚数'}</span><strong>{session.completedQuantity} {orderUnit(order)}</strong></div><div><span>作業時間</span><strong>{prettyTime(duration)}</strong></div><div><span>作業スタッフ</span><strong>{session.people} 人</strong></div><div><span>職員補助</span><strong>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)} 分` : session.staffHelp ? '時間未記録' : 'なし'}</strong></div><div><span>1時間あたり</span><strong>{sheetsPerHour(session.completedQuantity, duration) ?? '—'} {orderUnit(order)}</strong></div><div><span>メモ</span><strong>{session.memo || '—'}</strong></div></div><div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button>{!session.reviewedAt && <button className="button primary" onClick={onReview}>確認済みにする</button>}</div></>;
 }

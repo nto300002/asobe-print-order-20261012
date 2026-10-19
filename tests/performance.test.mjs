@@ -45,3 +45,13 @@ test('新しい制作実績では工程時間を二重に加算しない', () =>
   }]);
   assert.equal(result.actual.staffHours, 1);
 });
+
+test('製版のみの製版時間を実績人時に反映する', () => {
+  const plateOrder = { ...order, estimate: {
+    ...order.estimate,
+    input: { kind: 'plate-only', plateMinutes: 30, workers: 2 },
+  } };
+  const result = getOrderHourlyPerformance(plateOrder, []);
+  assert.equal(result.actual.staffHours, 1);
+  assert.equal(result.actual.hourlyYen, 3000);
+});

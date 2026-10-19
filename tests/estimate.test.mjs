@@ -142,7 +142,21 @@ test('オーダー詳細の作業スタッフ人数を見積人時に使い、�
   assert.throws(() => calculateEstimate({ ...input(), workers: 7 }, settings()), /6人以下/);
 });
 
-test('枚数0や負数は見積を確定できない', () => {
+test('印刷込みでは枚数0や負数は見積を確定できない', () => {
   assert.throws(() => calculateEstimate(input(0), settings()), /枚数/);
   assert.throws(() => calculateEstimate({ ...input(), colors: -1 }, settings()), /色数/);
+});
+
+test('製版のみはボディ・印刷入力なしで版材原価と製版売上を計算する', () => {
+  const result = calculateEstimate({ kind: 'plate-only', quantity: 0, colors: 0, locations: 0, plates: 2, plateMinutes: 30 }, defaultEstimateSettings());
+  assert.equal(result.sales.body, 0);
+  assert.equal(result.sales.print, 0);
+  assert.equal(result.sales.plate, 12000);
+  assert.equal(result.costs.total, 8472);
+  assert.equal(result.grossProfit, 3528);
+  assert.equal(result.grossProfitPerItem, 1764);
+  assert.equal(result.work.productionHours, 0.5);
+  assert.equal(result.target.currentUnitYen, 6000);
+  assert.ok(Number.isFinite(result.target.requiredUnitYen));
+  assert.throws(() => calculateEstimate({ kind: 'plate-only', plates: 0 }, defaultEstimateSettings()), /版数/);
 });

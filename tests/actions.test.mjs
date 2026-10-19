@@ -57,42 +57,42 @@ test('新規注文の入力内容と材料を保存し、枚数を進捗に反�
   assert.equal(state.orders[0].items[0].quantity, 2);
 });
 
-test('注文内容の枚数・色数・プリント箇所数・版数は空欄で保存し再編集できる', () => {
-  const input = {
-    bodyId: '5001-white-s-xl', quantity: '', colors: '', locations: '', plates: '',
-  };
-  let state = run(emptyState(), { type: 'order.create', order: {
-    ...order, items: [{ id: 'i1', quantity: '' }], orderInput: input,
-  } });
-  assert.equal(state.orders[0].items[0].quantity, 0);
-  assert.deepEqual(state.orders[0].orderInput, input);
-  state = run(state, { type: 'order.update', orderId: 'o1', order: {
-    ...state.orders[0], orderInput: { ...input, quantity: 10 }, items: [{ id: 'i1', quantity: 10 }],
-  } });
-  assert.equal(state.orders[0].orderInput.colors, '');
-  assert.equal(state.orders[0].items[0].quantity, 10);
-  assert.throws(() => run(state, { type: 'order.update', orderId: 'o1', order: {
-    ...state.orders[0], orderInput: { ...state.orders[0].orderInput, colors: -1 },
-  } }), /色数/);
-});
-
-test('注文内容の枚数・色数・プリント箇所数・版数が0でも登録・再編集できる', () => {
+test('印刷込みでは枚数・色数・プリント箇所数・版数がすべて必須', () => {
   const fields = ['quantity', 'colors', 'locations', 'plates'];
-  for (const zeroField of [...fields, 'all']) {
+  for (const invalidField of fields) {
     const input = {
       bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 1,
     };
-    for (const field of zeroField === 'all' ? fields : [zeroField]) input[field] = '0';
-    const created = run(emptyState(), { type: 'order.create', order: {
-      ...order, items: [{ id: 'i1', quantity: input.quantity }], orderInput: input,
-    } });
-    assert.deepEqual(created.orders[0].orderInput, input);
-    assert.equal(created.orders[0].items[0].quantity, Number(input.quantity));
-    const edited = run(created, { type: 'order.update', orderId: 'o1', order: {
-      ...created.orders[0], content: '再編集後',
-    } });
-    assert.deepEqual(edited.orders[0].orderInput, input);
+    for (const value of ['', '0']) {
+      input[invalidField] = value;
+      assert.throws(() => run(emptyState(), { type: 'order.create', order: {
+        ...order, items: [{ id: 'i1', quantity: input.quantity }], orderInput: input,
+      } }), /入力してください|1以上|総枚数/);
+    }
   }
+});
+
+test('製版のみは版数で進捗と制作実績を管理する', () => {
+  const input = { kind: 'plate-only', quantity: 0, colors: 0, locations: 0, plates: 2, plateMinutes: 30, workers: 2 };
+  let state = run(emptyState(), { type: 'order.create', order: {
+    ...order, printMethod: '', items: [{ id: 'i1', quantity: 0 }], orderInput: input,
+  } });
+  assert.equal(state.orders[0].orderInput.plates, 2);
+  state = run(state, { type: 'record.create', id: 'plate-record', orderId: 'o1', completedQuantity: 1 });
+  assert.equal(completedForOrder(state, 'o1'), 1);
+  assert.equal(workStatusForOrder(state, 'o1'), '着手中');
+  assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 2 }), /予定版数を超えています/);
+  state = run(state, { type: 'record.create', id: 'plate-record-2', orderId: 'o1', completedQuantity: 1 });
+  assert.equal(completedForOrder(state, 'o1'), 2);
+  assert.equal(workStatusForOrder(state, 'o1'), '完了');
+  assert.throws(() => run(state, { type: 'order.update', orderId: 'o1', order: {
+    ...state.orders[0], orderInput: { ...input, plates: 1 },
+  } }), /予定版数を超えています/);
+  assert.throws(() => run(state, { type: 'order.update', orderId: 'o1', order: {
+    ...state.orders[0], items: [{ id: 'i1', quantity: 2 }], orderInput: {
+      bodyId: '5001-white-s-xl', quantity: 2, colors: 1, locations: 1, plates: 1,
+    },
+  } }), /種別は変更できません/);
 });
 
 test('4件目は停止中を含めて拒否する', () => {

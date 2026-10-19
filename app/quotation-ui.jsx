@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { quotationForOrder } from '../lib/quotation.mjs';
 import { exportQuotationPdf } from '../lib/quotation-pdf.mjs';
+import { isPlateOnly } from '../lib/domain.mjs';
 
 const yen = (value) => `¥${Math.round(Number(value)).toLocaleString('ja-JP')}`;
 
@@ -14,6 +15,7 @@ export function QuotationSimulation({ state }) {
   const orders = state.orders.filter((order) => !order.deletedAt);
   const order = orders.find((item) => item.id === selectedId);
   const quote = useMemo(() => order ? quotationForOrder(order, state.estimateSettings) : null, [order, state.estimateSettings]);
+  const plateOnly = isPlateOnly(order);
   const select = (id) => {
     setSelectedId(id);
     const url = id ? `/estimate-simulation?order=${encodeURIComponent(id)}` : '/estimate-simulation';
@@ -35,9 +37,9 @@ export function QuotationSimulation({ state }) {
       <article className="quotation-sheet" aria-label={`${order.customerName}様のお見積もり`}>
         <div className="quotation-top"><div><p className="eyebrow">PRINT ORDER DESK</p><h2>お見積もり</h2></div><span>作成日 {new Date().toLocaleDateString('ja-JP')}</span></div>
         <div className="quotation-customer">{order.customerName} 様</div>
-        <div className="quotation-info"><div><span>内容</span><strong>{order.content || '—'}</strong></div><div><span>プリント方法</span><strong>{order.printMethod || '—'}</strong></div><div><span>納期</span><strong>{order.dueDate || '—'}</strong></div><div><span>引き渡し日</span><strong>{order.handoffDate || '—'}</strong></div><div><span>数量</span><strong>{quote.result.quantity} 枚</strong></div></div>
+        <div className="quotation-info"><div><span>内容</span><strong>{order.content || '—'}</strong></div><div><span>注文種別</span><strong>{plateOnly ? '製版のみ' : '印刷込み'}</strong></div>{!plateOnly && <div><span>プリント方法</span><strong>{order.printMethod || '—'}</strong></div>}<div><span>納期</span><strong>{order.dueDate || '—'}</strong></div><div><span>引き渡し日</span><strong>{order.handoffDate || '—'}</strong></div><div><span>数量</span><strong>{plateOnly ? quote.result.plates : quote.result.quantity} {plateOnly ? '版' : '枚'}</strong></div></div>
         <h3>お見積もり内訳</h3>
-        <div className="quotation-lines"><div><span>ボディ代</span><strong>{yen(quote.result.sales.body)}</strong></div><div><span>製版代</span><strong>{yen(quote.result.sales.plate)}</strong></div><div><span>プリント代 <small>（単価 {yen(quote.result.sales.printUnitYen)}）</small></span><strong>{yen(quote.result.sales.print)}</strong></div><div className="quotation-subtotal"><span>お見積もり合計（税抜）</span><strong>{yen(quote.amounts.subtotal)}</strong></div><div><span>消費税（10%）</span><strong>{yen(quote.amounts.tax)}</strong></div><div className="quotation-total"><span>お見積もり合計（税込）</span><strong>{yen(quote.amounts.total)}</strong></div></div>
+        <div className="quotation-lines">{!plateOnly && <div><span>ボディ代</span><strong>{yen(quote.result.sales.body)}</strong></div>}<div><span>製版代</span><strong>{yen(quote.result.sales.plate)}</strong></div>{!plateOnly && <div><span>プリント代 <small>（単価 {yen(quote.result.sales.printUnitYen)}）</small></span><strong>{yen(quote.result.sales.print)}</strong></div>}<div className="quotation-subtotal"><span>お見積もり合計（税抜）</span><strong>{yen(quote.amounts.subtotal)}</strong></div><div><span>消費税（10%）</span><strong>{yen(quote.amounts.tax)}</strong></div><div className="quotation-total"><span>お見積もり合計（税込）</span><strong>{yen(quote.amounts.total)}</strong></div></div>
         <p className="quotation-note">表示金額はお見積もりです。消費税は税抜合計の10%で計算しています。</p>
       </article>}
   </div>;

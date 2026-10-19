@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   totalQuantity,
+  orderTargetQuantity,
+  orderUnit,
   progress,
   proposedProgress,
   manualAdjustment,
@@ -30,6 +32,13 @@ test('品目の枚数から総枚数と進捗状態を求める', () => {
   assert.deepEqual(progress(10, 0), { text: '0/10枚済', state: '未着手' });
   assert.deepEqual(progress(10, 2), { text: '2/10枚済', state: '制作中' });
   assert.deepEqual(progress(10, 10), { text: '10/10枚済', state: '完了' });
+});
+
+test('製版のみの進捗は版数を単位にする', () => {
+  const order = { items: [{ quantity: 0 }], orderInput: { kind: 'plate-only', plates: 2 } };
+  assert.equal(orderTargetQuantity(order), 2);
+  assert.equal(orderUnit(order), '版');
+  assert.deepEqual(progress(orderTargetQuantity(order), 1, orderUnit(order)), { text: '1/2版済', state: '制作中' });
 });
 
 test('超過は保存せず、手動修正は作業実績を変えない', () => {
