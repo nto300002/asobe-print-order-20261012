@@ -91,7 +91,7 @@ export default function Dashboard() {
       <header className="topbar">
         <button className="brand" onClick={() => router.push('/')}><span className="brand-icon">P</span><span>PRINT <small>ORDER DESK</small></span></button>
         <nav aria-label="メインナビゲーション">
-          {[['/', 'ホーム'], ['/orders', 'オーダー'], ['/records', '制作実績'], ['/estimate-settings', '見積設定']].map(([href, label]) =>
+          {[['/', 'ホーム'], ['/orders', 'オーダー'], ['/records', '制作実績'], ['/estimate-settings', '見積設定・素材登録']].map(([href, label]) =>
             <button key={href} className={path === href ? 'nav-link active' : 'nav-link'} onClick={() => router.push(href)}>{label}</button>)}
         </nav>
         <button className="button primary new-top" onClick={() => router.push('/orders/new')}>＋ 新規オーダー</button>
