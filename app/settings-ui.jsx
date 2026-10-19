@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { calculatedBodySaleYen, defaultEstimateSettings, evaluateMaterialFormula } from '../lib/estimate.mjs';
+import { catalogActive, catalogCategories, catalogCategory, filterCatalog } from '../lib/catalog.mjs';
 
 const number = (value) => Number(value) || 0;
 const bodySale = (costYen) => costYen !== '' && costYen != null && Number.isSafeInteger(Number(costYen)) && Number(costYen) >= 0
@@ -30,6 +31,46 @@ function SortableSetting({ group, index, label, className, drag, handleProps, ch
   </div>;
 }
 
+function CatalogSection({ group, title, items, row, remove, change, changeBodyCost, drag, handleProps }) {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('all');
+  const [status, setStatus] = useState('active');
+  const [editingId, setEditingId] = useState(null);
+  const material = group === 'materials';
+  const visible = filterCatalog(items, { query, category, status });
+  const add = () => {
+    const id = crypto.randomUUID();
+    change(group, [...items, material ? { id, name: '', category: category === 'all' ? '未分類' : category, active: true, favorite: false, unitYen: 0, formula: '単価 * 枚数', memo: '' } : { id, name: '', category: category === 'all' ? '未分類' : category, active: true, favorite: false, costYen: '', saleYen: '', memo: '' }]);
+    setStatus('all'); setQuery(''); setEditingId(id);
+  };
+  return <section className="panel catalog-section">
+    <div className="section-head"><h2>{title} <small>{items.length}件</small></h2><button type="button" className="button" onClick={add}>＋ {material ? '材料' : 'ボディ'}を追加</button></div>
+    {!material && <p className="muted">販売単価は仕入れ単価 × 3.5 × 0.7 から自動計算します。各段階で円未満を切り捨てます。</p>}
+    {material && <p className="muted">計算式に使える値: 単価、枚数、刷り直し枚数、色数、箇所数、版数。四則演算と括弧を入力できます。</p>}
+    <div className="catalog-filters"><input aria-label={`${title}を検索`} placeholder="名前・品番・メモで検索" value={query} onChange={(event) => setQuery(event.target.value)} /><select aria-label={`${title}の分類`} value={category} onChange={(event) => setCategory(event.target.value)}><option value="all">すべての分類</option>{catalogCategories(items).map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select><select aria-label={`${title}の表示状態`} value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">使用中</option><option value="inactive">非表示</option><option value="all">すべて</option></select><span>{visible.length}件を表示</span></div>
+    <div className="catalog-list">{visible.map((item) => {
+      const index = items.findIndex((entry) => entry.id === item.id);
+      const editing = editingId === item.id;
+      return <SortableSetting key={item.id} group={group} index={index} label={item.name || '新しい候補'} className="catalog-row" drag={drag} handleProps={handleProps}>
+        <div className="catalog-row-main"><button type="button" className="catalog-row-name" aria-expanded={editing} onClick={() => setEditingId(editing ? null : item.id)}><span>{editing ? '▾' : '▸'} {item.name || '新しい候補'}</span><small>{catalogCategory(item)}{item.favorite ? ' · ★ よく使う' : ''}{!catalogActive(item) ? ' · 非表示' : ''}</small></button><span className="catalog-row-price">{Number(material ? item.unitYen : item.costYen).toLocaleString('ja-JP')}円</span><span className="catalog-row-description">{material ? item.formula : item.memo || '—'}</span></div>
+        {editing && <div className="catalog-row-editor">
+          {field(material ? '材料名' : 'ボディ名', <input value={item.name} onChange={(event) => row(group, index, { name: event.target.value })} />)}
+          {field('分類', <input list={`${group}-categories`} value={item.category || ''} placeholder="例: Tシャツ" onChange={(event) => row(group, index, { category: event.target.value })} />)}
+          {field(material ? '単価（円）' : '仕入れ単価（円）', <input type="number" min="0" value={material ? item.unitYen : item.costYen} onChange={(event) => material ? row(group, index, { unitYen: event.target.value }) : changeBodyCost(index, event.target.value)} />)}
+          {!material && field('販売単価（円）', <input type="number" min="0" value={item.saleYen} onChange={(event) => row(group, index, { saleYen: event.target.value })} />)}
+          {material && field('計算式', <input value={item.formula} onChange={(event) => row(group, index, { formula: event.target.value })} />)}
+          {field('メモ', <input value={item.memo || ''} onChange={(event) => row(group, index, { memo: event.target.value })} />)}
+          <label className="catalog-check"><input type="checkbox" checked={catalogActive(item)} onChange={(event) => row(group, index, { active: event.target.checked })} />候補に表示する</label>
+          <label className="catalog-check"><input type="checkbox" checked={Boolean(item.favorite)} onChange={(event) => row(group, index, { favorite: event.target.checked })} />よく使う候補</label>
+          <button type="button" className="button catalog-delete" onClick={() => { if (window.confirm(`${item.name || 'この候補'}を削除しますか？`)) { remove(group, index); setEditingId(null); } }}>削除</button>
+        </div>}
+      </SortableSetting>;
+    })}</div>
+    {!visible.length && <p className="empty">条件に合う候補がありません。</p>}
+    <datalist id={`${group}-categories`}>{catalogCategories(items).map((entry) => <option key={entry} value={entry} />)}</datalist>
+  </section>;
+}
+
 export function EstimateSettings({ state, onSend }) {
   const [draft, setDraft] = useState(() => {
     const settings = structuredClone(state.estimateSettings || defaultEstimateSettings());
@@ -38,6 +79,7 @@ export function EstimateSettings({ state, onSend }) {
   const [error, setError] = useState('');
   const [drag, setDrag] = useState(null);
   const [reordered, setReordered] = useState(false);
+  const [catalogTab, setCatalogTab] = useState('bodies');
   const dragRef = useRef(null);
   const change = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }));
   const row = (key, index, patch) => setDraft((previous) => ({ ...previous, [key]: previous[key].map((item, i) => i === index ? { ...item, ...patch } : item) }));
@@ -109,6 +151,7 @@ export function EstimateSettings({ state, onSend }) {
       })}
     </div></section>
     <section className="panel"><div className="section-head"><h2>プリント単価</h2><button className="button" onClick={() => change('printTiers', [...draft.printTiers, { from: '', yen: 500 }])}>＋ 段階を追加</button></div><p className="muted">開始枚数1を含め、重複しない枚数で登録してください。並び順は自由に変更できます。</p><div className="estimate-list">{draft.printTiers.map((tier, index) => <SortableSetting key={index} group="printTiers" index={index} label={`${tier.from || '新しい'}枚からのプリント単価`} className="estimate-list-row" drag={drag} handleProps={handleProps}>{field('開始枚数', <input type="number" min="1" value={tier.from} onChange={(event) => row('printTiers', index, { from: event.target.value })} />)}{field('単価（円）', <input type="number" min="0" value={tier.yen} onChange={(event) => row('printTiers', index, { yen: event.target.value })} />)}<button className="button" onClick={() => remove('printTiers', index)}>削除</button></SortableSetting>)}</div></section>
-    <section className="panel"><div className="section-head"><h2>よく使うボディ</h2><button className="button" onClick={() => change('bodies', [...draft.bodies, { id: crypto.randomUUID(), name: '', costYen: '', saleYen: '', memo: '' }])}>＋ ボディを追加</button></div><p className="muted">販売単価は仕入れ単価 × 3.5 × 0.7 から自動計算します。各段階で円未満を切り捨てます。</p><div className="estimate-list">{draft.bodies.map((body, index) => <SortableSetting key={body.id} group="bodies" index={index} label={body.name || '新しいボディ'} className="estimate-list-row body-row" drag={drag} handleProps={handleProps}>{field('ボディ名', <input value={body.name} onChange={(event) => row('bodies', index, { name: event.target.value })} />)}{field('仕入れ単価', <input type="number" min="0" step="1" value={body.costYen} onChange={(event) => changeBodyCost(index, event.target.value)} />)}{field('販売単価（自動計算）', <input type="number" min="0" value={body.saleYen} readOnly />)}{field('メモ', <input value={body.memo || ''} onChange={(event) => row('bodies', index, { memo: event.target.value })} />)}<button className="button" onClick={() => remove('bodies', index)}>削除</button></SortableSetting>)}</div></section>
-    <section className="panel"><div className="section-head"><h2>材料費と計算式</h2><button className="button" onClick={() => change('materials', [...draft.materials, { id: crypto.randomUUID(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }])}>＋ 材料を追加</button></div><p className="muted">使用できる値: 単価、枚数、刷り直し枚数、色数、箇所数、版数。四則演算と括弧を入力できます。</p><div className="estimate-list">{draft.materials.map((material, index) => <SortableSetting key={material.id} group="materials" index={index} label={material.name || '新しい材料'} className="estimate-list-row material-row" drag={drag} handleProps={handleProps}>{field('材料名', <input value={material.name} onChange={(event) => row('materials', index, { name: event.target.value })} />)}{field('単価（円）', <input type="number" min="0" value={material.unitYen} onChange={(event) => row('materials', index, { unitYen: event.target.value })} />)}{field('計算式', <input value={material.formula} onChange={(event) => row('materials', index, { formula: event.target.value })} />)}{field('メモ', <input value={material.memo || ''} onChange={(event) => row('materials', index, { memo: event.target.value })} />)}<button className="button" onClick={() => remove('materials', index)}>削除</button></SortableSetting>)}</div></section><button className="button primary" onClick={save}>設定を保存</button></>;
+    <div className="catalog-tabs" role="tablist" aria-label="候補の種類"><button type="button" role="tab" aria-selected={catalogTab === 'bodies'} className={catalogTab === 'bodies' ? 'active' : ''} onClick={() => setCatalogTab('bodies')}>ボディ ({draft.bodies.length})</button><button type="button" role="tab" aria-selected={catalogTab === 'materials'} className={catalogTab === 'materials' ? 'active' : ''} onClick={() => setCatalogTab('materials')}>材料 ({draft.materials.length})</button></div>
+    {catalogTab === 'bodies' ? <CatalogSection group="bodies" title="よく使うボディ" items={draft.bodies} row={row} remove={remove} change={change} changeBodyCost={changeBodyCost} drag={drag} handleProps={handleProps} /> : <CatalogSection group="materials" title="材料費と計算式" items={draft.materials} row={row} remove={remove} change={change} changeBodyCost={changeBodyCost} drag={drag} handleProps={handleProps} />}
+    <button className="button primary" onClick={save}>設定を保存</button></>;
 }
