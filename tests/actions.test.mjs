@@ -58,6 +58,18 @@ test('4件目は停止中を含めて拒否する', () => {
   assert.throws(() => run(state, { type: 'session.start', id: 's4', orderId: 'o1', people: 2 }), /最大3件/);
 });
 
+test('作業開始時はオーダー詳細の人数を採用し、既存作業の人数は維持する', () => {
+  const state = emptyState();
+  state.orders.push({ ...order, orderInput: { workers: 2 } });
+  const started = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 9 });
+  assert.equal(started.sessions[0].people, 2);
+  started.orders[0].orderInput.workers = 3;
+  const next = run(started, { type: 'session.start', id: 's2', orderId: 'o1' });
+  assert.deepEqual(next.sessions.map((session) => session.people), [2, 3]);
+  next.orders[0].orderInput.workers = 0;
+  assert.throws(() => run(next, { type: 'session.start', id: 's3', orderId: 'o1' }), /作業人数/);
+});
+
 test('作業完了で進捗を加算し、超過なら状態を変えない', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   state = run(state, { type: 'session.start', id: 's1', orderId: 'o1', people: 1 });

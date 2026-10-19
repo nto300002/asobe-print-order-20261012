@@ -112,6 +112,13 @@ test('サイズ調整・プリント・プレスは実測分数を見積時間�
   assert.equal(result.work.personHours, (12 + 8 + 20) / 60 * 4 + 15 / 60);
 });
 
+test('オーダー詳細の作業スタッフ人数を見積人時に使い、不正な人数を拒否する', () => {
+  const result = calculateEstimate({ ...input(), workers: 2, adjustmentMinutes: 12, printMinutes: 8, pressMinutes: 20 }, settings());
+  assert.equal(result.work.personHours, (12 + 8 + 20) / 60 * 2 + 15 / 60);
+  assert.throws(() => calculateEstimate({ ...input(), workers: 0 }, settings()), /作業スタッフ人数/);
+  assert.throws(() => calculateEstimate({ ...input(), workers: 1.5 }, settings()), /作業スタッフ人数/);
+});
+
 test('枚数0や負数は見積を確定できない', () => {
   assert.throws(() => calculateEstimate(input(0), settings()), /枚数/);
   assert.throws(() => calculateEstimate({ ...input(), colors: -1 }, settings()), /色数/);

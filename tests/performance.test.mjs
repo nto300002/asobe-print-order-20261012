@@ -31,3 +31,9 @@ test('旧記録の補助時間が不明なら判定せず、見積や作業時�
   assert.equal(getOrderHourlyPerformance(null, sessions).actual, null);
   assert.equal(getOrderHourlyPerformance({ ...order, estimate: { ...order.estimate, input: {} } }, []).actual.met, null);
 });
+
+test('オーダー詳細の人数を明示した工程の実績人時に使う', () => {
+  const updated = { ...order, estimate: { ...order.estimate, input: { adjustmentMinutes: 15, workers: 2 } } };
+  const result = getOrderHourlyPerformance(updated, []);
+  assert.equal(result.actual.staffHours, 0.5);
+});

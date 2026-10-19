@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
-import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions } from '../lib/actions.mjs';
+import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions, workStaffCountForOrder } from '../lib/actions.mjs';
 import { EstimateDetail, EstimateSettings } from './estimate-ui.jsx';
 import { defaultEstimateSettings } from '../lib/estimate.mjs';
 import { getOrderHourlyPerformance } from '../lib/performance.mjs';
@@ -116,8 +116,8 @@ export default function Dashboard() {
       </main>
       <footer>PRINT ORDER DESK <span>制作の流れを、ひとつの場所に。</span></footer>
       {modal && state && <Modal onClose={() => setModal(null)}>
-        {modal.type === 'start' && <StartWork order={state.orders.find((entry) => entry.id === modal.orderId)} activeCount={active.length} onClose={() => setModal(null)} onStart={async (people) => {
-          const ok = await send({ type: 'session.start', id: uid(), orderId: modal.orderId, people });
+        {modal.type === 'start' && <StartWork order={state.orders.find((entry) => entry.id === modal.orderId)} settings={state.estimateSettings} activeCount={active.length} onClose={() => setModal(null)} onEditStaff={() => { setModal(null); router.push(`/orders/${modal.orderId}`); }} onStart={async () => {
+          const ok = await send({ type: 'session.start', id: uid(), orderId: modal.orderId });
           if (ok) setModal(null);
         }} />}
         {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
@@ -314,9 +314,9 @@ function Records({ state, onModal }) {
 function Modal({ children, onClose }) {
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true"><button className="modal-close" aria-label="閉じる" onClick={onClose}>×</button>{children}</div></div>;
 }
-function StartWork({ order, activeCount, onClose, onStart }) {
-  const [people, setPeople] = useState(1);
-  return <><p className="eyebrow">START WORK · 製版</p><h2>作業を開始</h2><p className="muted">対象: <strong>{order?.customerName || 'オーダー'}</strong> · {order?.content}</p><Field label="作業スタッフ人数（職員を除く） *"><input type="number" min="1" value={people} onChange={(e) => setPeople(e.target.value)} /></Field><p className="muted">同時作業 {activeCount} / 3 件</p>{activeCount >= 3 && <p className="error-text">同時に開始できる作業は最大3件です。</p>}<div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={activeCount >= 3 || Number(people) < 1} onClick={() => onStart(people)}>開始</button></div></>;
+function StartWork({ order, settings, activeCount, onClose, onEditStaff, onStart }) {
+  const people = Number(workStaffCountForOrder(order, settings));
+  return <><p className="eyebrow">START WORK · 製版</p><h2>作業を開始</h2><p className="muted">対象: <strong>{order?.customerName || 'オーダー'}</strong> · {order?.content}</p><div className="summary-row"><span>作業スタッフ人数（職員を除く）</span><b>{people} 人</b></div><button className="text-link" onClick={onEditStaff}>オーダー詳細で人数を変更 →</button><p className="muted">同時作業 {activeCount} / 3 件</p>{activeCount >= 3 && <p className="error-text">同時に開始できる作業は最大3件です。</p>}<div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={activeCount >= 3 || !Number.isInteger(people) || people < 1} onClick={onStart}>開始</button></div></>;
 }
 function WorkDetail({ session, order, clock, onSend, onClose }) {
   const [count, setCount] = useState('');
