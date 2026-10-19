@@ -8,7 +8,10 @@ export function CatalogPicker({ items, value, onChoose, label, storageKey, empty
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [recentIds, setRecentIds] = useState(() => {
-    try { return typeof window === 'undefined' ? [] : JSON.parse(localStorage.getItem(storageKey) || '[]'); } catch { return []; }
+    try {
+      const saved = typeof window === 'undefined' ? [] : JSON.parse(localStorage.getItem(storageKey) || '[]');
+      return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string').slice(0, 5) : [];
+    } catch { return []; }
   });
   const root = useRef(null);
   const selected = items.find((item) => item.id === value);
