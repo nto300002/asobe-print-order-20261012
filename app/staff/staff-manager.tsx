@@ -37,7 +37,7 @@ export default function StaffManager({ currentUserId }: { currentUserId: string 
     } catch (error) { setMessage(error instanceof Error ? error.message : '保存に失敗しました'); }
   };
   const editable = staff.find(row => row.userId !== currentUserId);
-  return <main className="access-page"><div className="access-card staff-admin"><div className="staff-page-header"><a href="/">← 発注管理へ</a><button type="button" className="tutorial-start" onClick={() => setIntro(true)}>利用者の登録と権限変更について</button></div><h1>職員台帳</h1><p>職員は一度サインインして表示されたサイト利用者IDを管理者に伝えてください。権限変更は次のAPI要求から有効です。</p>
+  return <main className="access-page staff-page"><div className="staff-page-nav"><a className="staff-back-link" href="/" aria-label="発注管理へ戻る"><span aria-hidden="true">←</span> 発注管理へ戻る</a></div><div className="access-card staff-admin"><div className="staff-page-header"><button type="button" className="tutorial-start" onClick={() => setIntro(true)}>利用者の登録と権限変更について</button></div><h1>職員台帳</h1><p>職員は一度サインインして表示されたサイト利用者IDを管理者に伝えてください。権限変更は次のAPI要求から有効です。</p>
     {message && <p role="status">{message}</p>}
     <form onSubmit={event => { event.preventDefault(); if (userId.trim()) void update({ userId: userId.trim(), role, active: true }).then(() => setUserId('')); }}>
       <label>サイト利用者ID <input data-tutorial="staff-registration" value={userId} onFocus={() => { if (tutorial && !editable) closeTutorial(); }} onChange={event => setUserId(event.target.value)} required maxLength={200} /></label>
