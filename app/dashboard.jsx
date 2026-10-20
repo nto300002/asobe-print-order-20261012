@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, isPlateOnly, orderTargetQuantity, orderUnit, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions, workStaffCountForOrder, workStatusForOrder } from '../lib/actions.mjs';
@@ -10,6 +10,8 @@ import { CatalogPicker } from './catalog-picker.jsx';
 import { QuotationSimulation } from './quotation-ui.jsx';
 import { calculatedBodySaleYen, defaultEstimateSettings } from '../lib/estimate.mjs';
 import { getOrderHourlyPerformance } from '../lib/performance.mjs';
+import TutorialSpotlight from './tutorial-spotlight';
+import StaffPermissionIntro from './staff-permission-intro';
 
 const yen = (value) => {
   const amount = Math.trunc(Number(value || 0));
@@ -30,6 +32,11 @@ export default function Dashboard() {
   const [notice, setNotice] = useState('');
   const [clock, setClock] = useState(Date.now());
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [staffIntro, setStaffIntro] = useState(false);
+  const [staffTutorial, setStaffTutorial] = useState(false);
+  const closeStaffTutorial = useCallback(() => { sessionStorage.removeItem('staff-permission-tutorial'); setStaffTutorial(false); }, []);
+  useEffect(() => { setIsAdmin(document.body.dataset.staffRole === 'admin'); }, []);
 
   async function reload() {
     try {
@@ -102,6 +109,7 @@ export default function Dashboard() {
           {[['/', 'ホーム'], ['/orders', 'オーダー'], ['/records', '制作実績'], ['/estimate-settings', '見積設定・素材登録'], ['/estimate-simulation', 'お見積もりシミュレーション']].map(([href, label]) =>
             <button key={href} className={path === href ? 'nav-link active' : 'nav-link'} onClick={() => router.push(href)}>{label}</button>)}
         </nav>
+        {isAdmin && <button type="button" className="tutorial-start" onClick={() => setStaffIntro(true)}>利用者の登録と権限変更について</button>}
         <button className="button primary new-top" onClick={() => router.push('/orders/new')}>＋ 新規オーダー</button>
       </header>
       {section !== 'estimate-simulation' && active.length > 0 && <div className="active-bar"><strong>進行中の作業</strong>{active.map((session) => {
@@ -128,6 +136,8 @@ export default function Dashboard() {
           <div className="empty">オーダーが見つかりません。<button className="button" onClick={() => router.push('/orders')}>一覧へ戻る</button></div>}
       </main>
       <footer>PRINT ORDER DESK <span>制作の流れを、ひとつの場所に。</span></footer>
+      {staffTutorial && <TutorialSpotlight target="[data-tutorial='staff-link']" instruction="ここを押して職員台帳を開きます。次の画面で、変更したい職員の権限欄を選びます。" onClose={closeStaffTutorial} />}
+      {staffIntro && <StaffPermissionIntro onClose={() => setStaffIntro(false)} onNext={() => { setStaffIntro(false); sessionStorage.setItem('staff-permission-tutorial', '1'); setStaffTutorial(true); }} />}
       {modal && state && <Modal onClose={() => setModal(null)}>
         {modal.type === 'start' && <StartWork order={state.orders.find((entry) => entry.id === modal.orderId)} settings={state.estimateSettings} activeCount={active.length} onClose={() => setModal(null)} onEditStaff={() => { setModal(null); router.push(`/orders/${modal.orderId}`); }} onStart={async () => {
           const ok = await send({ type: 'session.start', id: uid(), orderId: modal.orderId });
