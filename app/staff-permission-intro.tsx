@@ -23,7 +23,7 @@ export default function StaffPermissionIntro({ onClose, onNext }: { onClose: () 
       </ul>
       <p>管理権限を引き継ぐときは、引き継ぐ相手を<strong>「管理」</strong>で登録するか、登録済み職員の権限を「管理」に変更します。新しい管理者が利用できることを確認してから、その人に元の管理者の権限を変更してもらいます。自分自身の管理権限は外せません。</p>
       <p className="permission-intro-note">登録済み職員の権限欄で別の権限を選ぶと、その場で保存され、次のAPI操作から反映されます。</p>
-      <div className="permission-intro-actions"><button type="button" className="secondary-button" onClick={onClose}>閉じる</button><button type="button" className="primary-button" onClick={onNext}>次へ</button></div>
+      <div className="permission-intro-actions"><button type="button" className="button" onClick={onClose}>閉じる</button><button type="button" className="button primary" onClick={onNext}>次へ</button></div>
     </section>
   </div>, document.body);
 }
