@@ -12,6 +12,7 @@ import { calculatedBodySaleYen, defaultEstimateSettings } from '../lib/estimate.
 import { getOrderHourlyPerformance } from '../lib/performance.mjs';
 import TutorialSpotlight from './tutorial-spotlight';
 import StaffPermissionIntro from './staff-permission-intro';
+import { networkError, readApiResponse } from '../lib/client-api-error.mjs';
 
 const yen = (value) => {
   const amount = Math.trunc(Number(value || 0));
@@ -40,13 +41,13 @@ export default function Dashboard() {
 
   async function reload() {
     try {
-      const response = await fetch('/api/state', { cache: 'no-store' });
-      const body = await response.json();
+      const response = await fetch('/api/state', { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      const body = await readApiResponse(response, '読み込み');
       if (!response.ok) throw new Error(body.error || '読み込みに失敗しました');
       setSnapshot(body);
       setLoading(false);
     } catch (error) {
-      setNotice(error.message);
+      setNotice(networkError(error, '読み込み'));
       setLoading(false);
     }
   }
@@ -69,8 +70,9 @@ export default function Dashboard() {
       const response = await fetch('/api/state', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: snapshot.revision, action }),
+        signal: AbortSignal.timeout(20000),
       });
-      const body = await response.json();
+      const body = await readApiResponse(response, '保存');
       if (!response.ok) {
         if (body.code === 'CONFLICT') {
           setSnapshot({ revision: body.revision, state: body.state });
@@ -83,8 +85,8 @@ export default function Dashboard() {
       setSnapshot(body);
       if (options.notice) setNotice(options.notice);
       return true;
-    } catch {
-      setNotice('通信に失敗しました。もう一度お試しください');
+    } catch (error) {
+      setNotice(networkError(error, '保存'));
       return false;
     }
   }

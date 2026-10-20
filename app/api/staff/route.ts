@@ -1,17 +1,18 @@
+import { staffAccessResponse } from '@/lib/staff-error.mjs';
 import { env } from 'cloudflare:workers';
 import { auditEntry, currentStaff, type StaffRole } from '@/lib/staff-auth';
 import { validateWriteRequest } from '@/lib/write-request.mjs';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+async function GETHandler() {
   const access = await currentStaff('staff', 'GET');
   if (access.response) return access.response;
   const result = await env.DB!.prepare('SELECT user_id AS userId, email, display_name AS displayName, role, active, created_at AS createdAt, updated_at AS updatedAt FROM staff_accounts ORDER BY created_at, user_id').all();
   return Response.json({ staff: result.results }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-export async function PUT(request: Request) {
+async function PUTHandler(request: Request) {
   const access = await currentStaff('staff', 'PUT');
   if (access.response) return access.response;
   const invalidRequest = validateWriteRequest(request);
@@ -44,3 +45,6 @@ export async function PUT(request: Request) {
   ]);
   return Response.json({ ok: true });
 }
+
+export const GET = (...args: Parameters<typeof GETHandler>) => staffAccessResponse(() => GETHandler(...args));
+export const PUT = (...args: Parameters<typeof PUTHandler>) => staffAccessResponse(() => PUTHandler(...args));

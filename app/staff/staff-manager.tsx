@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import TutorialSpotlight from '../tutorial-spotlight';
 import StaffPermissionIntro from '../staff-permission-intro';
+import { networkError, readApiResponse } from '@/lib/client-api-error.mjs';
 
 type Staff = { userId: string; email: string; displayName: string; role: 'viewer' | 'editor' | 'admin'; active: number };
 type Audit = { id: number; actorUserId: string; occurredAt: string; action: string; target: string };
@@ -18,23 +19,23 @@ export default function StaffManager({ currentUserId }: { currentUserId: string 
   const [loaded, setLoaded] = useState(false);
   const closeTutorial = useCallback(() => { sessionStorage.removeItem('staff-permission-tutorial'); setTutorial(false); }, []);
   const load = useCallback(async () => {
-    const [staffResponse, auditResponse] = await Promise.all([fetch('/api/staff', { cache: 'no-store' }), fetch('/api/audit', { cache: 'no-store' })]);
+    const [staffResponse, auditResponse] = await Promise.all([fetch('/api/staff', { cache: 'no-store', signal: AbortSignal.timeout(20000) }), fetch('/api/audit', { cache: 'no-store', signal: AbortSignal.timeout(20000) })]);
     if (!staffResponse.ok || !auditResponse.ok) throw new Error('台帳を読み込めませんでした');
-    setStaff(((await staffResponse.json()) as { staff: Staff[] }).staff);
-    setAudit(((await auditResponse.json()) as { entries: Audit[] }).entries);
+    setStaff(((await readApiResponse(staffResponse, '読み込み')) as { staff: Staff[] }).staff);
+    setAudit(((await readApiResponse(auditResponse, '読み込み')) as { entries: Audit[] }).entries);
     setLoaded(true);
   }, []);
-  useEffect(() => { void load().catch(error => setMessage(String(error))); }, [load]);
+  useEffect(() => { void load().catch(error => setMessage(networkError(error, '読み込み'))); }, [load]);
   useEffect(() => { if (sessionStorage.getItem('staff-permission-tutorial') === '1') setTutorial(true); }, []);
   const update = async (row: Pick<Staff, 'userId' | 'role'> & { active: boolean }) => {
     setMessage('');
     try {
-      const response = await fetch('/api/staff', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(row) });
-      const result = (await response.json()) as { error?: string };
+      const response = await fetch('/api/staff', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(row), signal: AbortSignal.timeout(20000) });
+      const result = (await readApiResponse(response, '保存')) as { error?: string };
       if (!response.ok) throw new Error(result.error || '保存に失敗しました');
       await load();
       setMessage('職員台帳を更新しました');
-    } catch (error) { setMessage(error instanceof Error ? error.message : '保存に失敗しました'); }
+    } catch (error) { setMessage(networkError(error, '保存')); }
   };
   const editable = staff.find(row => row.userId !== currentUserId);
   return <main className="access-page staff-page"><div className="staff-page-nav"><a className="staff-back-link" href="/" aria-label="発注管理へ戻る"><span aria-hidden="true">←</span> 発注管理へ戻る</a></div><div className="access-card staff-admin"><div className="staff-page-header"><button type="button" className="tutorial-start" onClick={() => setIntro(true)}>利用者の登録と権限変更について</button></div><h1>職員台帳</h1><p>職員は一度サインインして表示されたサイト利用者IDを管理者に伝えてください。権限変更は次のAPI要求から有効です。</p>

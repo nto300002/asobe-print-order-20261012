@@ -4,6 +4,7 @@ import { includeCatalogBodies } from '../../../lib/estimate.mjs';
 import { currentStaff } from '../../../lib/staff-auth';
 import { requiredRoleFor } from '../../../lib/staff-access.mjs';
 import { validateWriteRequest } from '../../../lib/write-request.mjs';
+import { actionErrorResponse } from '../../../lib/action-errors.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,6 +69,6 @@ export async function POST(request) {
     if (!result.meta?.changes) return json({ error: '他の画面でデータが更新されました。読み直してください', code: 'CONFLICT', ...(await readState()) }, 409);
     return json({ revision: current.revision + 1, state: next });
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : '保存に失敗しました' }, 400);
+    return actionErrorResponse(error);
   }
 }

@@ -1,17 +1,21 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import { authorizeStaff, requiredRoleFor } from './staff-access.mjs';
+import { staffAccessResponse } from './staff-error.mjs';
 
 export type StaffRole = 'viewer' | 'editor' | 'admin';
 export type StaffIdentity = { userId: string; email: string; displayName: string; role: StaffRole };
 
 export async function currentStaff(resource: string, method: string, actionType?: string): Promise<{ staff: StaffIdentity | null; response: Response | null }> {
-  const user = await getChatGPTUser();
-  const db = env.DB;
-  if (!db) return { staff: null, response: Response.json({ error: '保存先を利用できません' }, { status: 503 }) };
-  const result = await authorizeStaff(user, db, requiredRoleFor(resource, method, actionType));
-  if (result.status !== 200) return { staff: null, response: Response.json({ error: result.status === 401 ? 'サインインしてください' : 'この操作は許可されていません' }, { status: result.status, headers: { 'Cache-Control': 'no-store' } }) };
-  return { staff: { ...result.account, role: result.account.role as StaffRole }, response: null };
+  const outcome = await staffAccessResponse(async () => {
+    const user = await getChatGPTUser();
+    const db = env.DB;
+    if (!db) return { staff: null, response: Response.json({ error: '保存先を利用できません' }, { status: 503, headers: { 'Cache-Control': 'no-store' } }) };
+    const result = await authorizeStaff(user, db, requiredRoleFor(resource, method, actionType));
+    if (result.status !== 200) return { staff: null, response: Response.json({ error: result.status === 401 ? 'サインインしてください' : 'この操作は許可されていません' }, { status: result.status, headers: { 'Cache-Control': 'no-store' } }) };
+    return { staff: { ...result.account, role: result.account.role as StaffRole }, response: null };
+  });
+  return outcome instanceof Response ? { staff: null, response: outcome } : outcome;
 }
 
 export async function bootstrapOwner(user: { userId: string; email: string; displayName: string } | null) {
