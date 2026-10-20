@@ -53,6 +53,11 @@ export default function Dashboard() {
 
   async function send(action, options = {}) {
     if (!snapshot) return false;
+    const role = document.body.dataset.staffRole;
+    if (role === 'viewer' || (role !== 'admin' && ['order.delete', 'session.delete'].includes(action.type))) {
+      setNotice('この操作は許可されていません');
+      return false;
+    }
     try {
       const response = await fetch('/api/state', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },

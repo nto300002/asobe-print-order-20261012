@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
+import { env } from 'cloudflare:workers';
+import { getChatGPTUser, chatGPTSignInPath, chatGPTSignOutPath } from './chatgpt-auth';
+import { authorizeStaff } from '@/lib/staff-access.mjs';
+import { bootstrapOwner } from '@/lib/staff-auth';
 import "./globals.css";
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: "プリントオーダー管理",
@@ -10,14 +16,15 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return (
-    <html lang="ja">
-      <body>{children}</body>
-    </html>
-  );
+  const user = await getChatGPTUser();
+  if (!user) return <html lang="ja"><body><main className="access-page"><div className="access-card"><h1>プリントオーダー管理</h1><p>発注情報の閲覧にはサインインが必要です。</p><a className="access-button" href={chatGPTSignInPath('/')} target="_top">ChatGPTでサインイン</a></div></main></body></html>;
+  await bootstrapOwner(user);
+  const access = await authorizeStaff(user, env.DB, 'viewer');
+  if (access.status !== 200) return <html lang="ja"><body><main className="access-page"><div className="access-card"><h1>利用許可が必要です</h1><p>管理者にこのサイト利用者IDを伝え、職員台帳への登録を依頼してください。</p><code>{user.userId}</code><p>{user.displayName}</p><a href={chatGPTSignOutPath('/')} target="_top">ログアウト</a></div></main></body></html>;
+  return <html lang="ja"><body data-staff-role={access.account.role}><div className="staff-session"><span>{user.displayName}（{access.account.role === 'admin' ? '管理' : access.account.role === 'editor' ? '編集' : '閲覧'}）</span>{access.account.role === 'admin' && <a href="/staff">職員台帳・操作記録</a>}<a href={chatGPTSignOutPath('/')} target="_top">ログアウト</a></div>{children}</body></html>;
 }

@@ -1,6 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { applyAction, emptyState } from '../../../lib/actions.mjs';
 import { includeCatalogBodies } from '../../../lib/estimate.mjs';
+import { currentStaff } from '../../../lib/staff-auth';
+import { requiredRoleFor } from '../../../lib/staff-access.mjs';
+import { validateWriteRequest } from '../../../lib/write-request.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,19 +20,21 @@ async function readState() {
 }
 
 export async function GET() {
+  const access = await currentStaff('state', 'GET');
+  if (access.response) return access.response;
   try {
     return json(await readState());
   } catch (error) {
-    return json({ error: 'データを読み込めませんでした', detail: String(error) }, 500);
+    console.error('State read failed', error);
+    return json({ error: 'データを読み込めませんでした' }, 500);
   }
 }
 
 export async function POST(request) {
-  if (!request.headers.get('content-type')?.startsWith('application/json')) {
-    return json({ error: 'JSON形式で送信してください' }, 415);
-  }
-  const origin = request.headers.get('origin');
-  if (origin && origin !== new URL(request.url).origin) return json({ error: '送信元が一致しません' }, 403);
+  const readAccess = await currentStaff('state', 'GET');
+  if (readAccess.response) return readAccess.response;
+  const invalidRequest = validateWriteRequest(request);
+  if (invalidRequest) return invalidRequest;
 
   let payload;
   try {
@@ -37,14 +42,29 @@ export async function POST(request) {
   } catch {
     return json({ error: 'JSONが正しくありません' }, 400);
   }
+  let actionType;
+  try {
+    actionType = payload?.action?.type;
+    requiredRoleFor('state', 'POST', actionType);
+  } catch {
+    return json({ error: '操作が見つかりません' }, 400);
+  }
+  const access = await currentStaff('state', 'POST', actionType);
+  if (access.response) return access.response;
   try {
     const current = await readState();
     if (payload.revision !== current.revision) return json({ error: '他の画面でデータが更新されました。読み直してください', code: 'CONFLICT', ...current }, 409);
     const next = applyAction(current.state, payload.action);
     await env.DB.prepare('INSERT OR IGNORE INTO app_state (id, revision, data) VALUES (1, 0, ?)')
       .bind(JSON.stringify(emptyState())).run();
-    const result = await env.DB.prepare('UPDATE app_state SET revision = ?, data = ? WHERE id = 1 AND revision = ?')
-      .bind(current.revision + 1, JSON.stringify(next), current.revision).run();
+    const target = String(payload.action.orderId || payload.action.sessionId || payload.action.id || 'settings').slice(0, 200);
+    const db = env.DB;
+    const [result] = await db.batch([
+      db.prepare('UPDATE app_state SET revision = ?, data = ? WHERE id = 1 AND revision = ?')
+        .bind(current.revision + 1, JSON.stringify(next), current.revision),
+      db.prepare('INSERT INTO audit_logs (actor_user_id, occurred_at, action, target) SELECT ?, ?, ?, ? WHERE changes() > 0')
+        .bind(access.staff.userId, new Date().toISOString(), actionType, target),
+    ]);
     if (!result.meta?.changes) return json({ error: '他の画面でデータが更新されました。読み直してください', code: 'CONFLICT', ...(await readState()) }, 409);
     return json({ revision: current.revision + 1, state: next });
   } catch (error) {
