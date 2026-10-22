@@ -15,6 +15,13 @@
       "when": 1792463044015,
       "tag": "0001_shiny_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1792631452280,
+      "tag": "0002_left_angel",
+      "breakpoints": true
     }
   ]
 }

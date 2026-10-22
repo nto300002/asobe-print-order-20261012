@@ -1,5 +1,12 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
+export const appSessions = sqliteTable("app_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull(),
+  lastActivityMs: integer("last_activity_ms").notNull(),
+  createdAtMs: integer("created_at_ms").notNull(),
+}, table => [index("app_sessions_user_id_idx").on(table.userId)]);
+
 export const appState = sqliteTable("app_state", {
   id: integer("id").primaryKey(),
   revision: integer("revision").notNull().default(0),
