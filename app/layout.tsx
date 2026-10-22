@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser, appSessionPath, chatGPTSignOutPath } from './chatgpt-auth';
 import { authorizeStaff } from '@/lib/staff-access.mjs';
@@ -22,7 +23,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const user = await getChatGPTUser();
-  if (!user) return <html lang="ja"><body><main className="access-page"><div className="access-card"><h1>プリントオーダー管理</h1><p>利用を開始または再開してください。</p><a className="access-button" href={appSessionPath('/')} target="_top">利用を再開</a></div></main></body></html>;
+  if (!user) redirect(appSessionPath('/'));
   await bootstrapOwner(user);
   const access = await authorizeStaff(user, env.DB, 'viewer');
   if (access.status !== 200) return <html lang="ja"><body><main className="access-page"><div className="access-card"><h1>利用許可が必要です</h1><p>管理者にこのサイト利用者IDを伝え、職員台帳への登録を依頼してください。</p><code>{user.userId}</code><p>{user.displayName}</p><a href={chatGPTSignOutPath('/')} target="_top">ログアウト</a></div></main></body></html>;
