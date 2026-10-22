@@ -22,13 +22,13 @@ export async function GET(request: Request) {
   }
   const expired = (await cookies()).has(SESSION_COOKIE) || new URL(request.url).searchParams.has("expired");
   const heading = expired ? "利用を再開" : "利用を開始";
-  const explanation = expired ? "無操作のため利用を終了しました。続けるには、下のボタンを押してください。" : "下のボタンを押して利用を開始してください。";
+  const explanation = expired ? "無操作で60分が経過しました。下記をクリックして作業を再開します。" : "下のボタンを押して利用を開始してください。";
   const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading}</title><style>
     body{font-family:system-ui,sans-serif;background:#f6f4ef;color:#273024;min-height:100vh;display:grid;place-items:center;margin:0;padding:20px;box-sizing:border-box}
     main{background:white;border:1px solid #deded4;border-radius:18px;padding:32px;max-width:420px;box-shadow:0 10px 32px #0001}
     h1{font-size:1.5rem;margin:0 0 16px}p{line-height:1.7}button{background:#365a3a;color:white;border:0;border-radius:8px;padding:12px 22px;font:inherit;cursor:pointer}
   </style></head><body><main><h1>${heading}</h1><p>${explanation}</p>
-    <form method="post" action="/session" target="_top"><input type="hidden" name="return_to" value="${escapeHtml(returnTo)}"><button type="submit">${expired ? "再開する" : "利用を開始する"}</button></form></main></body></html>`;
+    <form method="post" action="/session" target="_top"><input type="hidden" name="return_to" value="${escapeHtml(returnTo)}"><button type="submit">${expired ? "作業を再開する" : "利用を開始する"}</button></form></main></body></html>`;
   const response = new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   response.headers.set("Set-Cookie", clearSessionCookie());
   return response;
