@@ -235,6 +235,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
         printTierFrom: savedInput?.printTierFrom ?? '',
         printUnitYen: savedInput?.printUnitYen ?? '',
         materials: structuredClone(savedInput?.materials || settings.materials),
+        otherCosts: structuredClone(savedInput?.otherCosts || []),
         plateMinutes: savedInput?.plateMinutes ?? 0,
       },
     };
@@ -279,6 +280,9 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   };
   const addMaterial = () => setInput('materials', [...form.orderInput.materials, { id: uid(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }]);
   const removeMaterial = (index) => setInput('materials', form.orderInput.materials.filter((_, i) => i !== index));
+  const setOtherCost = (index, patch) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, otherCosts: current.orderInput.otherCosts.map((line, i) => i === index ? { ...line, ...patch } : line) } }));
+  const addOtherCost = () => setInput('otherCosts', [...form.orderInput.otherCosts, { id: uid(), name: '', amountYen: '' }]);
+  const removeOtherCost = (index) => setInput('otherCosts', form.orderInput.otherCosts.filter((_, i) => i !== index));
   const plateOnly = form.orderInput.kind === 'plate-only';
   const save = (event) => { event.preventDefault(); onSave(form); };
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="注文内容と材料を登録します。" />
@@ -314,6 +318,12 @@ function OrderForm({ order, settings, onCancel, onSave }) {
         <Field label="計算式 *"><input required value={material.formula} onChange={(e) => setMaterial(index, { formula: e.target.value })} /></Field>
         <Field label="メモ"><input value={material.memo || ''} onChange={(e) => setMaterial(index, { memo: e.target.value })} /></Field>
       </div></div>)}</div>
+    </section>
+    <section className="panel form-panel"><div className="section-head"><h2>その他</h2><button type="button" className="button" onClick={addOtherCost}>＋ 項目を追加</button></div><p className="muted">送料など、注文ごとにかかる費用を原価として追加できます。</p>
+      {form.orderInput.otherCosts.length ? <div className="order-materials">{form.orderInput.otherCosts.map((line, index) => <div className="item-card" key={line.id || index}><div className="item-title"><strong>その他 {index + 1}</strong><button type="button" onClick={() => removeOtherCost(index)}>削除</button></div><div className="form-grid">
+        <Field label="項目名 *"><input required placeholder="例: 送料" value={line.name} onChange={(e) => setOtherCost(index, { name: e.target.value })} /></Field>
+        <Field label="金額（円） *"><input type="number" min="0" step="1" required value={line.amountYen} onChange={(e) => setOtherCost(index, { amountYen: e.target.value })} /></Field>
+      </div></div>)}</div> : <p className="muted">追加の原価はありません。</p>}
     </section>
     <div className="form-actions"><button type="button" className="button" onClick={onCancel}>キャンセル</button><button className="button primary" type="submit">保存する</button></div></form></>;
 }

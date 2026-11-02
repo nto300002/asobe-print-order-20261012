@@ -146,6 +146,27 @@ test('削除した定型セットの入力は新しい見積原価へ加算し�
   assert.equal('extraLines' in result.costs, false);
 });
 
+test('送料などのその他原価を明細と合計に一度だけ加算する', () => {
+  const result = calculateEstimate({ ...input(), otherCosts: [
+    { id: 'shipping', name: '送料', amountYen: 800 },
+    { id: 'fee', name: '手数料', amountYen: 120 },
+  ] }, settings());
+  assert.deepEqual(result.costs.otherCosts.map(({ name, amountYen }) => ({ name, amountYen })), [
+    { name: '送料', amountYen: 800 }, { name: '手数料', amountYen: 120 },
+  ]);
+  assert.equal(result.costs.total, 5198 + 920);
+  assert.equal(result.grossProfit, 3562 - 920);
+  assert.throws(() => calculateEstimate({ ...input(), otherCosts: [{ name: '', amountYen: 100 }] }, settings()), /項目名/);
+  assert.throws(() => calculateEstimate({ ...input(), otherCosts: [{ name: '送料', amountYen: -1 }] }, settings()), /金額/);
+  assert.throws(() => calculateEstimate({ ...input(), otherCosts: [{ name: '送料', amountYen: 1.5 }] }, settings()), /金額/);
+});
+
+test('製版のみの注文でもその他原価を計上する', () => {
+  const result = calculateEstimate({ kind: 'plate-only', plates: 1, otherCosts: [{ name: '送料', amountYen: 800 }] }, defaultEstimateSettings());
+  assert.equal(result.costs.total, 4236 + 800);
+  assert.equal(result.grossProfit, 6000 - 5036);
+});
+
 test('職員補助人時はスタッフ人時に足す', () => {
   const actual = calculateActualHourly({ grossProfitYen: 3562, work: [{ minutes: 60, staffCount: 3 }], assistance: [{ minutes: 30, people: 1 }], targetHourlyYen: 1000 });
   assert.equal(actual.staffHours, 3);

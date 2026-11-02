@@ -67,6 +67,20 @@ test('新規注文の入力内容と材料を保存し、枚数を進捗に反�
   assert.equal(state.orders[0].items[0].quantity, 2);
 });
 
+test('その他原価を注文の作成・編集・見積保存に反映する', () => {
+  const input = { bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 1,
+    otherCosts: [{ id: 'shipping', name: '送料', amountYen: 800 }] };
+  let state = run(emptyState(), { type: 'order.create', order: { ...order, orderInput: input } });
+  assert.equal(state.orders[0].orderInput.otherCosts[0].amountYen, 800);
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input });
+  assert.equal(state.orders[0].estimate.result.costs.otherCosts[0].amountYen, 800);
+  const base = calculateEstimate({ ...input, otherCosts: [] }, state.estimateSettings);
+  assert.equal(state.orders[0].estimate.result.costs.total, base.costs.total + 800);
+  state = run(state, { type: 'order.update', orderId: 'o1', order: { ...state.orders[0], orderInput: { ...input, otherCosts: [{ id: 'shipping', name: '送料', amountYen: 1200 }] } } });
+  assert.equal(state.orders[0].orderInput.otherCosts[0].amountYen, 1200);
+  assert.throws(() => run(state, { type: 'estimate.save', orderId: 'o1', input: { ...input, otherCosts: [{ name: '送料', amountYen: -1 }] } }), /金額/);
+});
+
 test('複数ボディを注文と見積に保存し、品目の枚数も連動する', () => {
   const bodyLines = [
     { id: 'line-1', bodyId: '5001-white-s-xl', quantity: 2 },
