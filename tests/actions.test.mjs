@@ -85,8 +85,8 @@ test('複数ボディを注文と見積に保存し、品目の枚数も連動�
   assert.equal(state.orders[0].estimate.result.quantity, 6);
 });
 
-test('印刷込みでは枚数・色数・プリント箇所数・版数がすべて必須', () => {
-  const fields = ['quantity', 'colors', 'locations', 'plates'];
+test('印刷込みでは枚数・色数・プリント箇所数を必須とし、版数0は許可する', () => {
+  const fields = ['quantity', 'colors', 'locations'];
   for (const invalidField of fields) {
     const input = {
       bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 1,
@@ -98,6 +98,15 @@ test('印刷込みでは枚数・色数・プリント箇所数・版数がす�
       } }), /入力してください|1以上|総枚数/);
     }
   }
+  const repeat = { bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 0, workers: 2,
+    plateMinutes: 0, adjustmentMinutes: 1, printMinutes: 2, pressMinutes: 3 };
+  let state = run(emptyState(), { type: 'order.create', order: { ...order, orderInput: repeat } });
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input: repeat });
+  assert.equal(state.orders[0].estimate.result.sales.plate, 0);
+  state = run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 });
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].completedQuantity, 1);
+  assert.throws(() => run(emptyState(), { type: 'order.create', order: { ...order, orderInput: { ...repeat, plates: -1 } } }), /版数/);
 });
 
 test('製版のみは版数で進捗と制作実績を管理する', () => {

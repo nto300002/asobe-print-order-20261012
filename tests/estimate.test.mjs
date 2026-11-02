@@ -189,6 +189,18 @@ test('印刷込みでは枚数0や負数は見積を確定できない', () => {
   assert.throws(() => calculateEstimate({ ...input(), colors: -1 }, settings()), /色数/);
 });
 
+test('リピート印刷は版数0で製版売上と版材原価を0円にする', () => {
+  const result = calculateEstimate({ ...input(), plates: 0, plateMinutes: 0 }, settings());
+  assert.equal(result.plates, 0);
+  assert.equal(result.sales.plate, 0);
+  assert.equal(result.costs.plate, 0);
+  assert.equal(result.costs.film, 0);
+  assert.equal(result.costs.filmPrint, 0);
+  assert.equal(result.sales.print, 1000);
+  assert.equal(result.work.plateMinutes, 0);
+  assert.throws(() => calculateEstimate({ ...input(), plates: -1 }, settings()), /版数/);
+});
+
 test('製版のみはボディ・印刷入力なしで版材原価と製版売上を計算する', () => {
   const result = calculateEstimate({ kind: 'plate-only', quantity: 0, colors: 0, locations: 0, plates: 2, plateMinutes: 30 }, defaultEstimateSettings());
   assert.equal(result.sales.body, 0);
