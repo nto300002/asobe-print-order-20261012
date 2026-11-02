@@ -58,6 +58,34 @@ test('注文ごとの自由入力ボディ・プリント単価・材料を見�
   assert.equal(result.sales.printUnitYen, 450);
 });
 
+test('異なるボディの枚数を合算し、ボディ売上と仕入れを種類別に計算する', () => {
+  const s = settings();
+  s.bodies.push({ id: 'b2', name: '5900-01', costYen: 312, saleYen: 770, memo: '' });
+  const result = calculateEstimate({ ...input(5), bodyLines: [
+    { id: 'line-1', bodyId: 'b1', quantity: 2 },
+    { id: 'line-2', bodyId: 'b2', quantity: 3 },
+  ] }, s);
+  assert.equal(result.quantity, 5);
+  assert.equal(result.sales.body, 880 * 2 + 770 * 3);
+  assert.equal(result.sales.plate, 6000);
+  assert.equal(result.sales.print, 500 * 5);
+  assert.equal(result.costs.body, 441 * 2 + 312 * 3);
+  assert.deepEqual(result.bodyLines.map(({ quantity }) => quantity), [2, 3]);
+  assert.throws(() => calculateEstimate({ ...input(5), bodyLines: [{ bodyId: 'b1', quantity: 2 }] }, s), /枚数/);
+  assert.throws(() => calculateEstimate({ ...input(5), bodyLines: [{ bodyId: 'b1', quantity: 0 }, { bodyId: 'b2', quantity: 5 }] }, s), /枚数/);
+});
+
+test('複数ボディの刷り直し枚数は注文全体で切り上げて配分する', () => {
+  const s = settings(); s.mistakeRate = 0.2;
+  s.bodies.push({ id: 'b2', name: '5900-01', costYen: 312, saleYen: 770, memo: '' });
+  const result = calculateEstimate({ ...input(5), bodyLines: [
+    { bodyId: 'b1', quantity: 2 }, { bodyId: 'b2', quantity: 3 },
+  ] }, s);
+  assert.equal(result.reprints, 1);
+  assert.deepEqual(result.bodyLines.map((line) => line.reprints), [0, 1]);
+  assert.equal(result.costs.body, 441 * 2 + 312 * 4);
+});
+
 test('シートの2枚の例と同じ売上・原価・粗利・時給を算出する', () => {
   const result = calculateEstimate(input(), settings());
   assert.equal(result.sales.body, 1760);

@@ -83,6 +83,8 @@ footer{border-top-color:#bdbdbb;color:#666}
 .estimate-layout .panel{padding:20px;margin-bottom:16px}
 .estimate-layout h2{margin-bottom:16px}
 .estimate-stack{display:grid;gap:12px}
+.estimate-body-line{display:grid;gap:10px;padding:13px;border:1px solid #d8ded8;border-radius:9px;background:#f8faf8}
+.estimate-body-line .item-title{margin:0}
 .estimate-field{display:flex;flex-direction:column;gap:5px;min-width:0;color:#555;font-size:12px;font-weight:700}
 .estimate-field input,.estimate-field select{width:100%;min-width:0;padding:9px 10px;border:1px solid #aaa;border-radius:7px;background:#fff;color:#171717}
 .estimate-field input:focus,.estimate-field select:focus{outline:2px solid #9fae9f;outline-offset:1px}

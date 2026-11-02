@@ -222,11 +222,15 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     const bodyId = savedInput?.bodyId || settings.bodies[0]?.id || 'custom-body';
     const body = (savedInput?.body?.id === bodyId ? savedInput.body : null) || savedSettings.bodies.find((entry) => entry.id === bodyId) || { id: 'custom-body', name: '', costYen: 0, saleYen: 0, memo: '' };
     const quantity = savedInput?.quantity ?? (order ? totalQuantity(order.items) : 1);
+    const legacyMultiple = Boolean(order && !savedInput && order.items.length > 1);
+    const bodyLines = savedInput?.bodyLines || [{ id: order?.items?.[0]?.id || uid(), bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity }];
     return {
       ...(order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', costLines: [] }),
-      items: order ? structuredClone(order.items) : [{ id: uid(), quantity: 1 }],
+      items: order ? structuredClone(order.items) : bodyLines.map((line) => ({ id: line.id, quantity: line.quantity })),
       orderInput: {
+        ...savedInput,
         kind: savedInput?.kind || 'print', bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity,
+        ...(!legacyMultiple ? { bodyLines: structuredClone(bodyLines) } : {}),
         colors: savedInput?.colors ?? 1, locations: savedInput?.locations ?? 1, plates: savedInput?.plates ?? 1,
         printTierFrom: savedInput?.printTierFrom ?? '',
         printUnitYen: savedInput?.printUnitYen ?? '',
@@ -237,29 +241,37 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   });
   const legacyMultiple = Boolean(order && !order.orderInput && order.items.length > 1);
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const setInput = (key, value) => setForm((current) => ({
-    ...current,
-    orderInput: { ...current.orderInput, [key]: value },
-    items: key === 'quantity' && !legacyMultiple ? current.items.map((item, i) => i === 0 ? { ...item, quantity: value } : item) : current.items,
-  }));
+  const setInput = (key, value) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, [key]: value } }));
+  const setBodyLines = (change) => setForm((current) => {
+    const lines = change(current.orderInput.bodyLines);
+    const quantity = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
+    const first = lines[0];
+    return { ...current, orderInput: { ...current.orderInput, bodyLines: lines, bodyId: first.bodyId, body: first.body, quantity },
+      items: lines.map((line) => ({ ...current.items.find((item) => item.id === line.id), id: line.id, quantity: line.quantity, modelNumber: line.body?.name || settings.bodies.find((body) => body.id === line.bodyId)?.name || '', saleUnitYen: null, costUnitYen: 0, saleYen: 0 })) };
+  });
+  const updateBodyLine = (index, patch) => setBodyLines((lines) => lines.map((line, i) => i === index ? { ...line, ...patch } : line));
+  const addBodyLine = () => setBodyLines((lines) => [...lines, { id: uid(), bodyId: settings.bodies[0]?.id || 'custom-body', body: settings.bodies[0] ? withCalculatedSale(structuredClone(settings.bodies[0])) : { id: 'custom-body', name: '', costYen: 0, saleYen: 0 }, quantity: 1 }]);
+  const removeBodyLine = (index) => setBodyLines((lines) => lines.filter((_, i) => i !== index));
   const chooseKind = (kind) => setForm((current) => {
     const plateOnly = kind === 'plate-only';
-    const quantity = plateOnly ? 0 : Number(current.orderInput.quantity) > 0 ? current.orderInput.quantity : 1;
+    const lines = plateOnly ? [] : current.orderInput.bodyLines?.length && current.orderInput.bodyLines.every((line) => Number(line.quantity) > 0) ? current.orderInput.bodyLines : [{ id: current.items[0]?.id || uid(), bodyId: current.orderInput.bodyId, body: current.orderInput.body, quantity: 1 }];
+    const quantity = plateOnly ? 0 : lines.reduce((sum, line) => sum + Number(line.quantity), 0);
     return {
       ...current,
       orderInput: { ...current.orderInput, kind, quantity,
+        ...(!legacyMultiple ? { bodyLines: lines } : {}),
         colors: plateOnly ? 0 : Number(current.orderInput.colors) > 0 ? current.orderInput.colors : 1,
         locations: plateOnly ? 0 : Number(current.orderInput.locations) > 0 ? current.orderInput.locations : 1,
         plates: Number(current.orderInput.plates) > 0 ? current.orderInput.plates : 1 },
-      items: current.items.map((item, index) => index === 0 ? { ...item, quantity } : item),
+      items: plateOnly ? [{ ...current.items[0], id: current.items[0]?.id || uid(), quantity: 0 }] : lines.map((line) => ({ ...current.items.find((item) => item.id === line.id), id: line.id, quantity: line.quantity })),
     };
   });
   const setMaterial = (index, patch) => setForm((current) => ({
     ...current, orderInput: { ...current.orderInput, materials: current.orderInput.materials.map((item, i) => i === index ? { ...item, ...patch } : item) },
   }));
-  const chooseBody = (id) => {
+  const chooseBody = (index, id) => {
     const body = settings.bodies.find((item) => item.id === id) || { id: 'custom-body', name: '', costYen: 0, saleYen: 0, memo: '' };
-    setForm((current) => ({ ...current, orderInput: { ...current.orderInput, bodyId: body.id, body: withCalculatedSale(structuredClone(body)) } }));
+    updateBodyLine(index, { bodyId: body.id, body: withCalculatedSale(structuredClone(body)) });
   };
   const chooseMaterial = (index, id) => {
     const material = settings.materials.find((item) => item.id === id);
@@ -267,20 +279,27 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   };
   const addMaterial = () => setInput('materials', [...form.orderInput.materials, { id: uid(), name: '', unitYen: 0, formula: '単価 * 枚数', memo: '' }]);
   const removeMaterial = (index) => setInput('materials', form.orderInput.materials.filter((_, i) => i !== index));
-  const bodyPreset = settings.bodies.some((body) => body.id === form.orderInput.bodyId) ? form.orderInput.bodyId : '';
   const plateOnly = form.orderInput.kind === 'plate-only';
   const save = (event) => { event.preventDefault(); onSave(form); };
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="注文内容と材料を登録します。" />
     <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="注文種別 *"><select value={form.orderInput.kind} disabled={legacyMultiple} onChange={(e) => chooseKind(e.target.value)}><option value="print">印刷込み</option><option value="plate-only">製版のみ</option></select></Field><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label={`内容${order ? '' : ' *'}`}><input required={!order} value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label={`プリント方法${!plateOnly && !order ? ' *' : ''}`}><input required={!plateOnly && !order} value={form.printMethod} onChange={(e) => setField('printMethod', e.target.value)} /></Field><Field label={`納期${order ? '' : ' *'}`}><input type="date" required={!order} value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label={`引き渡し日${order ? '' : ' *'}`}><input type="date" required={!order} value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
-    <section className="panel form-panel"><h2>注文内容</h2><p className="muted">{plateOnly ? '版数と材料を入力してください。ボディ・印刷の費用は計上しません。' : '候補を選ぶと仕入れ単価が入ります。販売単価は仕入れ単価 × 3.5 の円未満を切り捨て、その金額 × 0.7 の円未満を切り捨てて自動計算します。'}</p>
+    <section className="panel form-panel"><div className="section-head"><h2>注文内容</h2>{!plateOnly && !legacyMultiple && <button type="button" className="button" onClick={addBodyLine}>＋ 注文内容を追加</button>}</div><p className="muted">{plateOnly ? '版数と材料を入力してください。ボディ・印刷の費用は計上しません。' : '素材ごとにボディと枚数を入力します。販売単価は仕入れ単価から自動計算します。'}</p>
+      {!plateOnly && !legacyMultiple && <div className="order-materials">{form.orderInput.bodyLines.map((line, index) => {
+        const customId = `custom-body-${line.id}`;
+        const body = line.body || settings.bodies.find((entry) => entry.id === line.bodyId) || { id: customId, name: '', costYen: 0, saleYen: 0, memo: '' };
+        const preset = settings.bodies.some((entry) => entry.id === line.bodyId) ? line.bodyId : '';
+        return <div className="item-card" key={line.id}><div className="item-title"><strong>素材 {index + 1}</strong>{form.orderInput.bodyLines.length > 1 && <button type="button" onClick={() => removeBodyLine(index)}>削除</button>}</div><div className="form-grid">
+          <Field label="ボディの候補"><CatalogPicker items={settings.bodies} value={preset} onChoose={(id) => chooseBody(index, id)} label={`素材 ${index + 1} のボディ候補`} storageKey="recent-bodies" /></Field>
+          <Field label="ボディ名 *"><input required value={body.name} onChange={(e) => updateBodyLine(index, { bodyId: customId, body: { ...body, id: customId, name: e.target.value } })} /></Field>
+          <Field label="枚数 *"><input type="number" min="1" required value={line.quantity} onChange={(e) => updateBodyLine(index, { quantity: e.target.value })} /></Field>
+          <Field label="仕入れ単価（円）"><input type="number" min="0" step="1" required value={body.costYen} onChange={(e) => updateBodyLine(index, { bodyId: customId, body: withCalculatedSale({ ...body, id: customId, costYen: e.target.value }) })} /></Field>
+          <Field label="販売単価（円・自動計算）"><input type="number" min="0" value={body.saleYen} readOnly /></Field>
+          <Field label="ボディのメモ"><input value={body.memo || ''} onChange={(e) => updateBodyLine(index, { bodyId: customId, body: { ...body, id: customId, memo: e.target.value } })} /></Field>
+        </div></div>;
+      })}</div>}
       <div className="form-grid">
-        {!plateOnly && <><Field label="ボディの候補"><CatalogPicker items={settings.bodies} value={bodyPreset} onChoose={chooseBody} label="ボディの候補" storageKey="recent-bodies" /></Field>
-        <Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, bodyId: 'custom-body', body: { ...current.orderInput.body, id: 'custom-body', name: e.target.value } } }))} /></Field>
-        <Field label="枚数 *"><input type="number" min="1" required disabled={legacyMultiple} value={form.orderInput.quantity} onChange={(e) => setInput('quantity', e.target.value)} /></Field>
-        <Field label="仕入れ単価（円）"><input type="number" min="0" step="1" required value={form.orderInput.body.costYen} onChange={(e) => setInput('body', withCalculatedSale({ ...form.orderInput.body, costYen: e.target.value }))} /></Field>
-        <Field label="販売単価（円・自動計算）"><input type="number" min="0" value={form.orderInput.body.saleYen} readOnly /></Field>
-        <Field label="ボディのメモ"><input value={form.orderInput.body.memo || ''} onChange={(e) => setInput('body', { ...form.orderInput.body, memo: e.target.value })} /></Field>
-        <Field label="色数 *"><input type="number" min="1" required value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
+        {!plateOnly && legacyMultiple && <><Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setInput('body', { ...form.orderInput.body, name: e.target.value })} /></Field><Field label="合計枚数"><input value={form.orderInput.quantity} readOnly /></Field></>}
+        {!plateOnly && <><Field label="色数 *"><input type="number" min="1" required value={form.orderInput.colors} onChange={(e) => setInput('colors', e.target.value)} /></Field>
         <Field label="プリント箇所数 *"><input type="number" min="1" required value={form.orderInput.locations} onChange={(e) => setInput('locations', e.target.value)} /></Field></>}
         <Field label="版数 *"><input type="number" min="1" required value={form.orderInput.plates} onChange={(e) => setInput('plates', e.target.value)} /></Field>
         {!plateOnly && <><Field label="プリント単価の候補"><select value={form.orderInput.printTierFrom} onChange={(e) => { setInput('printTierFrom', e.target.value); setInput('printUnitYen', e.target.value === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === e.target.value)?.yen ?? ''); }}><option value="">枚数から自動選択・自由入力</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select></Field>

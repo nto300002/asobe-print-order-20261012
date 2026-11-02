@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { calculateEstimate, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
+import { bodyLinesForInput, calculateEstimate, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
 import { completedForOrder, workStatusForOrder } from '../lib/actions.mjs';
 import { isPlateOnly, orderTargetQuantity, orderUnit, progress, totalQuantity } from '../lib/domain.mjs';
 import { formatWorkMinutes, MinuteWheelPicker } from './minute-wheel.jsx';
@@ -36,6 +36,14 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   sendRef.current = onSend;
   draftRef.current = draft;
   const update = (key, value) => { setDraft((previous) => ({ ...previous, [key]: value })); setEdited(true); };
+  const updateBodyLines = (change) => {
+    setDraft((previous) => {
+      const lines = change(bodyLinesForInput(previous));
+      const first = lines[0];
+      return { ...previous, bodyLines: lines, quantity: lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0), bodyId: first.bodyId, body: first.body };
+    });
+    setEdited(true);
+  };
   const updatePrintTier = (from) => {
     setDraft((previous) => ({ ...previous, printTierFrom: from, printUnitYen: from === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === from)?.yen ?? '' }));
     setEdited(true);
@@ -49,7 +57,7 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     try { return recalculateEstimateWork(saved.result, saved.input, saved.settings); }
     catch { return saved.result; }
   }, [saved]);
-  const selectedBody = draft.body?.id === draft.bodyId ? draft.body : settings.bodies.find((body) => body.id === draft.bodyId);
+  const bodyLines = bodyLinesForInput(draft);
   const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(order.orderInput) === JSON.stringify(saved.input));
   const draftSignature = JSON.stringify(draft);
   const savedSignature = saved ? JSON.stringify(saved.input) : '';
@@ -113,14 +121,20 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     <div className="estimate-layout"><aside className="estimate-left">
       <section className="panel"><p className="eyebrow">ORDER DETAILS</p><h2>基本情報</h2><div className="summary-row"><span>顧客名</span><b>{order.customerName}</b></div><div className="summary-row"><span>内容</span><b>{order.content || '—'}</b></div><div className="summary-row"><span>プリント方法</span><b>{order.printMethod || '—'}</b></div><div className="summary-row"><span>納期</span><b>{order.dueDate || '—'}</b></div><div className="summary-row"><span>引き渡し日</span><b>{order.handoffDate || '—'}</b></div></section>
       <section className="panel" id="record-order"><p className="eyebrow">ORDER INPUT</p><h2>注文内容</h2>{showRecordErrors && !preview.result && <p className="error-text" role="alert">制作実績を記録するには、注文内容を入力して保存してください。</p>}<div className="estimate-stack">
-        {!plateOnly && field('ボディ', <select value={draft.bodyId} onChange={(e) => update('bodyId', e.target.value)}><option value="">選択してください</option>{draft.body && !settings.bodies.some((body) => body.id === draft.bodyId) && <option value={draft.bodyId}>{draft.body.name}</option>}{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select>)}
-        {!plateOnly && field('枚数', <input type="number" min="1" value={draft.quantity} onChange={(e) => update('quantity', e.target.value)} />)}
+        {!plateOnly && bodyLines.map((line, index) => {
+          const selectedBody = line.body?.id === line.bodyId ? line.body : settings.bodies.find((body) => body.id === line.bodyId);
+          return <div className="estimate-body-line" key={line.id || index}><div className="item-title"><strong>素材 {index + 1}</strong>{bodyLines.length > 1 && <button type="button" onClick={() => updateBodyLines((lines) => lines.filter((_, i) => i !== index))}>削除</button>}</div>
+            {field('ボディ', <select value={line.bodyId || ''} onChange={(e) => updateBodyLines((lines) => lines.map((item, i) => i === index ? { ...item, bodyId: e.target.value, body: undefined } : item))}><option value="">選択してください</option>{line.body && !settings.bodies.some((body) => body.id === line.bodyId) && <option value={line.bodyId}>{line.body.name}</option>}{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select>)}
+            {field('枚数', <input type="number" min="1" value={line.quantity} onChange={(e) => updateBodyLines((lines) => lines.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />)}
+            {selectedBody && <div className="estimate-body-summary"><div className="summary-row"><span>ボディ仕入れ単価</span><b>{yen(selectedBody.costYen)}</b></div><div className="summary-row"><span>ボディ販売単価</span><b>{yen(selectedBody.saleYen)}</b></div>{selectedBody.memo && <small className="cell-sub">{selectedBody.memo}</small>}</div>}
+          </div>;
+        })}
+        {!plateOnly && <><button type="button" className="button" onClick={() => updateBodyLines((lines) => [...lines, { id: crypto.randomUUID(), bodyId: settings.bodies[0]?.id || '', quantity: 1 }])}>＋ 注文内容を追加</button><div className="summary-row"><span>合計枚数</span><b>{draft.quantity}枚</b></div></>}
         {!plateOnly && field('色数', <input type="number" min="1" value={draft.colors} onChange={(e) => update('colors', e.target.value)} />)}
         {!plateOnly && field('プリント箇所数', <input type="number" min="1" value={draft.locations} onChange={(e) => update('locations', e.target.value)} />)}
         {field('版数', <input type="number" min="1" value={draft.plates} onChange={(e) => update('plates', e.target.value)} />)}
         {!plateOnly && field('プリント単価の段階', <select value={draft.printTierFrom ?? ''} onChange={(e) => updatePrintTier(e.target.value)}><option value="">枚数から自動選択</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select>)}
         {!plateOnly && field('プリント単価（円）', <input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={draft.printUnitYen ?? ''} onChange={(e) => update('printUnitYen', e.target.value)} />)}
-        {!plateOnly && selectedBody && <div className="estimate-body-summary"><div className="summary-row"><span>ボディ仕入れ単価</span><b>{yen(selectedBody.costYen)}</b></div><div className="summary-row"><span>ボディ販売単価</span><b>{yen(selectedBody.saleYen)}</b></div>{selectedBody.memo && <small className="cell-sub">{selectedBody.memo}</small>}</div>}
       </div></section>
     </aside><div className="estimate-main">
       <section className="panel"><p className="eyebrow">SALES</p><h2>売上</h2>{result ? <>{!plateOnly && moneyRow('ボディ売上', result.sales.body)}{moneyRow('製版代', result.sales.plate)}{!plateOnly && moneyRow('プリント単価', result.sales.printUnitYen)}{!plateOnly && moneyRow('プリント代', result.sales.print)}{moneyRow('売上合計（税抜）', salesAmounts.subtotal, true)}{moneyRow('消費税（10%）', salesAmounts.tax)}{moneyRow('売上合計（税込）', salesAmounts.total, true)}</> : <p className="muted">{plateOnly ? '版数を入力してください。' : '注文内容とボディを入力してください。'}</p>}</section>

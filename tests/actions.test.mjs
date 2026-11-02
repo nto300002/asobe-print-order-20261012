@@ -67,6 +67,24 @@ test('新規注文の入力内容と材料を保存し、枚数を進捗に反�
   assert.equal(state.orders[0].items[0].quantity, 2);
 });
 
+test('複数ボディを注文と見積に保存し、品目の枚数も連動する', () => {
+  const bodyLines = [
+    { id: 'line-1', bodyId: '5001-white-s-xl', quantity: 2 },
+    { id: 'line-2', bodyId: 'dry-tshirt', quantity: 3 },
+  ];
+  const orderInput = { bodyId: '5001-white-s-xl', quantity: 5, bodyLines, colors: 1, locations: 1, plates: 1 };
+  let state = run(emptyState(), { type: 'order.create', order: {
+    ...order, items: bodyLines.map(({ id, quantity }) => ({ id, quantity })), orderInput,
+  } });
+  assert.deepEqual(state.orders[0].items.map(({ quantity }) => quantity), [2, 3]);
+  assert.equal(state.orders[0].orderInput.bodyLines.length, 2);
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input: {
+    ...orderInput, quantity: 6, bodyLines: [bodyLines[0], { ...bodyLines[1], quantity: 4 }],
+  } });
+  assert.deepEqual(state.orders[0].items.map(({ quantity }) => quantity), [2, 4]);
+  assert.equal(state.orders[0].estimate.result.quantity, 6);
+});
+
 test('印刷込みでは枚数・色数・プリント箇所数・版数がすべて必須', () => {
   const fields = ['quantity', 'colors', 'locations', 'plates'];
   for (const invalidField of fields) {
