@@ -1,0 +1,13 @@
+# ローカル開発用テンプレート: `.dev.vars` にコピーして実値を設定してください（`.dev.vars` は Git 管理外）。
+# 本番環境では `npx wrangler secret put <KEY> --name asobe-print-order` または Cloudflare Dashboard (Encrypted) で設定します。
+
+# Google Cloud Console の「OAuth 2.0 クライアント ID（ウェブアプリケーション）」から取得
+# 承認済みのリダイレクト URI には `${APP_ORIGIN}/auth/google/callback` を登録する
+GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+
+# アプリの公開 Origin（ローカル検証時は http://127.0.0.1:8787 等、本番時は https://<worker>.workers.dev）
+APP_ORIGIN=http://127.0.0.1:8787
+
+# 初回管理者ブートストラップ用メールアドレス（本番 DB に管理者が確定した後は削除推奨）
+PRINT_ORDER_BOOTSTRAP_ADMIN_EMAIL=admin@example.com

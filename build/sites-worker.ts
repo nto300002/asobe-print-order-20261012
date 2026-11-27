@@ -2,8 +2,26 @@ import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
+function stripLegacySitesAuthHeaders(request: Request): Request {
+  let hasLegacyHeader = false;
+  request.headers.forEach((_value, key) => {
+    if (key.toLowerCase().startsWith("oai-authenticated-user-")) {
+      hasLegacyHeader = true;
+    }
+  });
+  if (!hasLegacyHeader) return request;
+  const sanitizedHeaders = new Headers(request.headers);
+  for (const key of Array.from(sanitizedHeaders.keys())) {
+    if (key.toLowerCase().startsWith("oai-authenticated-user-")) {
+      sanitizedHeaders.delete(key);
+    }
+  }
+  return new Request(request, { headers: sanitizedHeaders });
+}
+
 export default {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    const sanitizedRequest = stripLegacySitesAuthHeaders(request);
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.
@@ -23,6 +41,6 @@ export default {
         },
       };
     }
-    return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
+    return runWithConnectorBinding(binding, () => handler.fetch(sanitizedRequest, env, ctx));
   },
 };

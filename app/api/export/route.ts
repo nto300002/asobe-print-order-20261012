@@ -7,7 +7,7 @@ import { assertApprovedState, jsonPolicyVersion } from '@/lib/export-policy';
 export const dynamic = 'force-dynamic';
 
 const businessColumns = { app_state: ['id', 'revision', 'data'] } as const;
-const excludedTables = ['app_sessions', 'audit_logs', 'staff_accounts'] as const;
+const excludedTables = ['app_sessions', 'audit_logs', 'oauth_states', 'staff_accounts', 'staff_identities'] as const;
 const allTables = [...Object.keys(businessColumns), ...excludedTables].sort();
 type Row = Record<string, unknown>;
 
@@ -87,7 +87,7 @@ async function createArchive(staff: StaffIdentity) {
   const manifest = {
     formatVersion: 1,
     exportId: crypto.randomUUID(),
-    siteUrl: 'https://asobe-print-order-20261012.hherocl278.chatgpt.site',
+    siteUrl: env.APP_ORIGIN?.trim() || 'https://asobe-print-order-20261012.hherocl278.chatgpt.site',
     generatedAt: timestamp,
     policyVersion: 1,
     jsonPolicyVersion,
