@@ -1,10 +1,10 @@
-// Version 1: approved keys in the serialized app_state business document.
+// Version 2: approved keys in the serialized app_state business document.
 // A new key must be reviewed and added here before it can leave the application.
-export const jsonPolicyVersion = 1;
+export const jsonPolicyVersion = 2;
 
 const shared = {
   body: 'costYen id memo name saleYen',
-  settings: 'adjustmentEvery adjustmentMinutes bodies bodyCatalogVersion materials mistakeRate plateSaleYen pressMinutesPerItem printMinutesPerUnit printTiers targetHourlyYen workers',
+  settings: 'adjustmentEvery adjustmentMinutes basicFieldOrder bodies bodyCatalogVersion materials mistakeRate plateSaleYen pressMinutesPerItem printMinutesPerUnit printTiers targetHourlyYen workers',
   input: 'adjustmentMinutes body bodyId bodyLines colors kind locations materials otherCosts plateMinutes plates pressMinutes printMinutes printTierFrom printUnitYen quantity workers',
   material: 'formula id memo name unitYen',
 } as const;
@@ -15,7 +15,11 @@ const policy: Record<string, string> = {
   '$.estimateSettings.bodies[]': shared.body,
   '$.estimateSettings.materials[]': shared.material,
   '$.estimateSettings.printTiers[]': 'from yen',
-  '$.orders[]': 'content costLines createdAt customerName deletedAt dueDate estimate handoffDate id items orderInput printMethod progressAdjustment updatedAt',
+  '$.orders[]': 'content costLines createdAt customerName deletedAt dueDate estimate handoffDate id items orderInput phaseTimers printMethod progressAdjustment updatedAt',
+  '$.orders[].phaseTimers': 'adjustment press print',
+  '$.orders[].phaseTimers.adjustment': 'elapsedMs startedAt',
+  '$.orders[].phaseTimers.press': 'elapsedMs startedAt',
+  '$.orders[].phaseTimers.print': 'elapsedMs startedAt',
   '$.orders[].estimate': 'input result settings updatedAt',
   '$.orders[].estimate.input': shared.input,
   '$.orders[].estimate.input.body': shared.body,
@@ -46,7 +50,9 @@ const policy: Record<string, string> = {
   '$.orders[].orderInput.otherCosts[]': 'amountYen id name',
   '$.sessions[]': 'assistanceSegments completedAt completedQuantity durationOverrideMs finishedAt id memo orderId people phaseMinutes phaseTimers reviewedAt segments staffHelp startedAt status',
   '$.sessions[].phaseMinutes': 'adjustmentMinutes plateMinutes pressMinutes printMinutes',
-  '$.sessions[].phaseTimers': 'print',
+  '$.sessions[].phaseTimers': 'adjustment press print',
+  '$.sessions[].phaseTimers.adjustment': 'elapsedMs startedAt',
+  '$.sessions[].phaseTimers.press': 'elapsedMs startedAt',
   '$.sessions[].phaseTimers.print': 'elapsedMs startedAt',
   '$.sessions[].segments[]': 'endedAt startedAt',
 };
