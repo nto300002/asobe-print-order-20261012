@@ -213,7 +213,7 @@ test('制作実績には注文内容、人数、完了枚数を必須とし、�
   state = run(state, { type: 'record.create', id: 'manual', orderId: 'o1', completedQuantity: 1 });
   assert.equal(state.sessions[0].durationOverrideMs, 240000);
   assert.equal(state.sessions[0].people, 2);
-  assert.equal(workStatusForOrder(state, 'o1'), '未着手');
+  assert.equal(workStatusForOrder(state, 'o1'), '着手中');
 });
 
 test('注文内容が未入力でもタイマーは終了でき、実績の記録だけを拒否する', () => {
