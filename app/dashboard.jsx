@@ -15,6 +15,7 @@ import { formatProgressStatus, getOrderReviewStatus } from '../lib/order-progres
 import TutorialSpotlight from './tutorial-spotlight';
 import StaffPermissionIntro from './staff-permission-intro';
 import { networkError, readApiResponse } from '../lib/client-api-error.mjs';
+import { notifyError, notifySuccess, notifyWarning } from '../lib/toast-store.mjs';
 
 const yen = (value) => {
   const amount = Math.trunc(Number(value || 0));
@@ -32,7 +33,6 @@ export default function Dashboard() {
   const router = useRouter();
   const [snapshot, setSnapshot] = useState(null);
   const [modal, setModal] = useState(null);
-  const [notice, setNotice] = useState('');
   const [clock, setClock] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -49,7 +49,7 @@ export default function Dashboard() {
       setSnapshot(body);
       setLoading(false);
     } catch (error) {
-      setNotice(networkError(error, '読み込み'));
+      notifyError(networkError(error, '読み込み'));
       setLoading(false);
     }
   }
@@ -65,7 +65,7 @@ export default function Dashboard() {
     if (!snapshot) return false;
     const role = document.body.dataset.staffRole;
     if (role === 'viewer' || (role !== 'admin' && ['order.delete', 'session.delete'].includes(action.type))) {
-      setNotice('この操作は許可されていません');
+      notifyError('この操作は許可されていません');
       return false;
     }
     try {
@@ -78,17 +78,18 @@ export default function Dashboard() {
       if (!response.ok) {
         if (body.code === 'CONFLICT') {
           setSnapshot({ revision: body.revision, state: body.state });
-          setNotice(body.error);
+          notifyWarning(body.error);
         } else if (body.error?.includes('総枚数を超えています') || body.error?.includes('予定版数を超えています')) {
           setModal({ type: 'overflow', orderId: action.orderId || snapshot.state.sessions.find((s) => s.id === action.sessionId)?.orderId });
-        } else setNotice(body.error || '保存に失敗しました');
+          notifyError(body.error);
+        } else notifyError(body.error || '保存に失敗しました');
         return false;
       }
       setSnapshot(body);
-      if (options.notice) setNotice(options.notice);
+      if (options.notice) notifySuccess(options.notice);
       return true;
     } catch (error) {
-      setNotice(networkError(error, '保存'));
+      notifyError(networkError(error, '保存'));
       return false;
     }
   }
@@ -123,7 +124,6 @@ export default function Dashboard() {
       })}</div>}
       {section !== 'estimate-simulation' && unreviewed.length > 0 && <div className="review-alert" role="alert"><span>未確認の制作実績があります（{unreviewed.length}件）</span><button onClick={() => router.push('/records')}>制作実績を確認 →</button></div>}
       <main className="page">
-        {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')}>閉じる</button></div>}
         {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
           section === 'home' ? <Home state={state} orders={openOrders} onNavigate={router.push} onWork={openWorkTimer} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
           section === 'orders' ? <Orders state={state} onNavigate={router.push} onWork={openWorkTimer} onDelete={(id) => setModal({ type: 'delete', orderId: id })} /> :
@@ -511,7 +511,7 @@ function WorkProgressModal({ order, state, activeCount, clock, onSend, onClose, 
         {people > 6 && <p className="error-text">作業スタッフ人数は最大6人です。</p>}
         <div className="modal-actions">
           <button type="button" className="button" onClick={onClose}>閉じる</button>
-          <button type="button" className="button primary" disabled={activeCount >= 3 || !Number.isInteger(people) || people < 1 || people > 6} onClick={() => onSend({ type: 'session.start', id: uid(), orderId: order.id })}>作業タイマーを開始</button>
+          <button type="button" className="button primary" disabled={activeCount >= 3 || !Number.isInteger(people) || people < 1 || people > 6} onClick={() => onSend({ type: 'session.start', id: uid(), orderId: order.id }, { notice: '作業タイマーを開始しました' })}>作業タイマーを開始</button>
         </div>
       </section>
     )}
@@ -530,11 +530,11 @@ function WorkDetail({ session, order, clock, onSend, onClose, embedded = false }
   const phases = isPlateOnly(order) ? [] : [['adjustment', 'サイズ調整'], ['print', 'プリント'], ['press', 'ヒートプレス〜検品〜梱包']];
   return <>{!embedded && <><p className="eyebrow">WORK TIMER</p><h2>{order?.customerName || '作業詳細'}</h2></>}{embedded && <h3>作業タイマー</h3>}<p className="muted">タイマーを完了すると、工程別の時間と人数がオーダー詳細に反映されます。制作実績は別に記録してください。</p>
     <strong>製版</strong><div className="work-clock">{prettyTime(ms)}<small>{session.status === 'paused' ? '中断中' : '計測中'}</small></div><div className="work-control"><button className="button" onClick={() => onSend({ type: session.status === 'running' ? 'session.pause' : 'session.resume', sessionId: session.id })}>{session.status === 'running' ? '⏸ 作業を中断' : '▶ 再開'}</button><span>作業スタッフ {session.people} 人</span></div>
-    <div className="work-phase"><Field label="製版時間を手入力（分・中断中に保存）"><input type="number" min="0" step="0.001" placeholder={(ms / 60000).toFixed(3)} value={manualMinutes.plate ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, plate: e.target.value }))} /></Field><button className="button" disabled={session.status !== 'paused' || manualMinutes.plate === undefined || manualMinutes.plate === ''} onClick={async () => { if (await onSend({ type: 'session.plate.set', sessionId: session.id, minutes: manualMinutes.plate })) setManualMinutes((current) => ({ ...current, plate: '' })); }}>製版時間を保存</button></div>
+    <div className="work-phase"><Field label="製版時間を手入力（分・中断中に保存）"><input type="number" min="0" step="0.001" placeholder={(ms / 60000).toFixed(3)} value={manualMinutes.plate ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, plate: e.target.value }))} /></Field><button className="button" disabled={session.status !== 'paused' || manualMinutes.plate === undefined || manualMinutes.plate === ''} onClick={async () => { if (await onSend({ type: 'session.plate.set', sessionId: session.id, minutes: manualMinutes.plate }, { notice: '製版時間を保存しました' })) setManualMinutes((current) => ({ ...current, plate: '' })); }}>製版時間を保存</button></div>
     {phases.map(([phase, label]) => {
       const timer = session.phaseTimers?.[phase];
       const elapsed = (timer?.elapsedMs || 0) + (timer?.startedAt == null ? 0 : Math.max(0, clock - timer.startedAt));
-      return <section className="work-phase" key={phase}><strong>{label}</strong><span>計測: {prettyTime(elapsed)}</span><button className="button" onClick={() => onSend({ type: timer?.startedAt == null ? 'session.phase.start' : 'session.phase.pause', sessionId: session.id, phase })}>{timer?.startedAt == null ? '▶ 計測開始・再開' : '⏸ 作業を中断'}</button><Field label="作業時間を手入力（分）"><input type="number" min="0" step="0.001" placeholder={(elapsed / 60000).toFixed(3)} value={manualMinutes[phase] ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, [phase]: e.target.value }))} /></Field><button className="button" disabled={manualMinutes[phase] === undefined || manualMinutes[phase] === ''} onClick={async () => { if (await onSend({ type: 'session.phase.set', sessionId: session.id, phase, minutes: manualMinutes[phase] })) setManualMinutes((current) => ({ ...current, [phase]: '' })); }}>入力時間を保存</button></section>;
+      return <section className="work-phase" key={phase}><strong>{label}</strong><span>計測: {prettyTime(elapsed)}</span><button className="button" onClick={() => onSend({ type: timer?.startedAt == null ? 'session.phase.start' : 'session.phase.pause', sessionId: session.id, phase })}>{timer?.startedAt == null ? '▶ 計測開始・再開' : '⏸ 作業を中断'}</button><Field label="作業時間を手入力（分）"><input type="number" min="0" step="0.001" placeholder={(elapsed / 60000).toFixed(3)} value={manualMinutes[phase] ?? ''} onChange={(e) => setManualMinutes((current) => ({ ...current, [phase]: e.target.value }))} /></Field><button className="button" disabled={manualMinutes[phase] === undefined || manualMinutes[phase] === ''} onClick={async () => { if (await onSend({ type: 'session.phase.set', sessionId: session.id, phase, minutes: manualMinutes[phase] }, { notice: `${label}の作業時間を保存しました` })) setManualMinutes((current) => ({ ...current, [phase]: '' })); }}>入力時間を保存</button></section>;
     })}
     <section className="assist-control"><strong>職員補助</strong><span>計測: {prettyTime(assistanceDuration(session, clock))}</span>{!assisting && <Field label="補助した職員の人数"><input type="number" min="1" max="6" value={assistancePeople} onChange={(e) => setAssistancePeople(e.target.value)} /></Field>}<button className="button" disabled={session.status !== 'running' && !assisting} onClick={() => onSend({ type: assisting ? 'session.assist.stop' : 'session.assist.start', sessionId: session.id, people: assistancePeople })}>{assisting ? '⏸ 作業を中断' : '職員補助を開始'}</button></section>
     <div className="modal-actions"><button className="button" onClick={onClose}>閉じる</button><button className="button primary" disabled={Object.values(manualMinutes).some((value) => value !== '')} onClick={async () => { if (await onSend({ type: 'session.finish', sessionId: session.id }, { notice: '作業時間と人数を詳細画面に反映しました' })) onClose(); }}>作業を完了</button></div></>;

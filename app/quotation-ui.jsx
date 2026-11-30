@@ -5,6 +5,7 @@ import { quotationForOrder, quotationPerPiece } from '../lib/quotation.mjs';
 import { exportQuotationPdf } from '../lib/quotation-pdf.mjs';
 import { isPlateOnly } from '../lib/domain.mjs';
 import { isDtfPrintMethod } from '../lib/estimate.mjs';
+import { notifyError, notifySuccess } from '../lib/toast-store.mjs';
 
 const yen = (value) => `¥${Math.round(Number(value)).toLocaleString('ja-JP')}`;
 
@@ -28,8 +29,8 @@ export function QuotationSimulation({ state }) {
   const exportPdf = async () => {
     if (!quote || exporting) return;
     setExporting(true); setError('');
-    try { await exportQuotationPdf(quote); }
-    catch { setError('PDFを作成できませんでした。もう一度お試しください。'); }
+    try { await exportQuotationPdf(quote); notifySuccess('お見積もり PDF をエクスポートしました'); }
+    catch { const msg = 'PDFを作成できませんでした。もう一度お試しください。'; setError(msg); notifyError(msg); }
     finally { setExporting(false); }
   };
   return <div className="quotation-page">

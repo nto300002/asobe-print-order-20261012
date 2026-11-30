@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { getAuthenticatedUser, appSessionPath, signOutPath } from './chatgpt-auth';
 import { authorizeStaff } from '@/lib/staff-access.mjs';
 import { bootstrapOwner } from '@/lib/staff-auth';
+import { ToastHotbar } from './toast-hotbar.jsx';
 import "./globals.css";
 
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,7 @@ export default async function RootLayout({
           <LogoutButton />
         </div>
         {children}
+        <ToastHotbar />
         <script defer src="/idle-session.js" />
       </body>
     </html>

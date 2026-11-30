@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { notifyError } from '../lib/toast-store.mjs';
 import { calculatedBodySaleYen, defaultEstimateSettings, evaluateMaterialFormula } from '../lib/estimate.mjs';
 import { catalogActive, catalogCategories, catalogCategory, filterCatalog } from '../lib/catalog.mjs';
 
@@ -139,7 +140,7 @@ export function EstimateSettings({ state, onSend }) {
       for (const material of draft.materials) evaluateMaterialFormula(material.formula, { 単価: number(material.unitYen), 枚数: 2, 刷り直し枚数: 0, 色数: 1, 箇所数: 1, 版数: 1 });
       const ok = await onSend({ type: 'estimate.settings.save', settings: draft }, { notice: '見積設定を保存しました' });
       if (ok) { setError(''); setReordered(false); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(e.message); notifyError(e.message); }
   };
   return <><div className="page-heading"><div><p className="eyebrow">ESTIMATE SETTINGS</p><h1>見積設定</h1><p>料金・材料・作業時間の基準値を登録します。</p></div><button className="button primary" onClick={save}>設定を保存</button></div>
     {error && <p className="error-text" role="alert">{error}</p>}
