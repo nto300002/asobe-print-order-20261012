@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bodyLinesForInput, calculateEstimate, defaultEstimateSettings, recalculateEstimateWork } from '../lib/estimate.mjs';
+import { bodyLinesForInput, calculateEstimate, defaultEstimateSettings, isDtfPrintMethod, recalculateEstimateWork } from '../lib/estimate.mjs';
 import { completedForOrder, workStatusForOrder } from '../lib/actions.mjs';
 import { isPlateOnly, orderTargetQuantity, orderUnit, progress, totalQuantity } from '../lib/domain.mjs';
 import { formatWorkMinutes, MinuteQuickInput } from './minute-wheel.jsx';
+import { NumericInput } from './numeric-input.jsx';
 import { quotationAmounts } from '../lib/quotation.mjs';
 
 const yen = (value) => value == null ? '—' : `¥${Math.round(value).toLocaleString('ja-JP')}`;
@@ -60,11 +61,25 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     setDraft((previous) => ({ ...previous, printTierFrom: from, printUnitYen: from === '' ? '' : settings.printTiers.find((tier) => String(tier.from) === from)?.yen ?? '' }));
     setEdited(true);
   };
+  const updateDtfSheets = (change) => {
+    setDraft((previous) => ({
+      ...previous,
+      printMethod: previous.printMethod || order.printMethod || 'DTF',
+      plates: 0,
+      dtfSheets: change(previous.dtfSheets || []),
+    }));
+    setEdited(true);
+  };
+  const isDtf = !plateOnly && (isDtfPrintMethod(order) || isDtfPrintMethod(draft));
   const normalizedDraft = useMemo(() => normalizeTimeFields(draft), [draft]);
+  const calculationInput = useMemo(
+    () => (isDtf && !normalizedDraft.printMethod ? { ...normalizedDraft, printMethod: order.printMethod || 'DTF', plates: 0 } : normalizedDraft),
+    [normalizedDraft, isDtf, order.printMethod],
+  );
   const preview = useMemo(() => {
-    try { return { result: calculateEstimate(normalizedDraft, settings), error: '' }; }
+    try { return { result: calculateEstimate(calculationInput, settings), error: '' }; }
     catch (e) { return { result: null, error: e.message }; }
-  }, [normalizedDraft, settings]);
+  }, [calculationInput, settings]);
   const savedResult = useMemo(() => {
     if (!saved) return null;
     try { return recalculateEstimateWork(saved.result, saved.input, saved.settings); }
@@ -72,10 +87,11 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   }, [saved]);
   const bodyLines = bodyLinesForInput(draft);
   const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(order.orderInput) === JSON.stringify(saved.input));
+  const savedNeedsDtfRecalc = Boolean(isDtf && saved && (!saved.input?.printMethod || (saved.result?.sales?.plate ?? 0) > 0));
   const draftSignature = JSON.stringify(normalizedDraft);
   const savedSignature = saved ? JSON.stringify(saved.input) : '';
-  const result = savedMatchesInput && savedSignature === draftSignature && !edited ? savedResult : preview.result;
-  const issue = savedMatchesInput && savedSignature === draftSignature && !edited ? '' : preview.error;
+  const result = savedMatchesInput && savedSignature === draftSignature && !edited && !savedNeedsDtfRecalc ? savedResult : preview.result;
+  const issue = savedMatchesInput && savedSignature === draftSignature && !edited && !savedNeedsDtfRecalc ? '' : preview.error;
   useEffect(() => {
     if (savedSignature === draftSignature) {
       savingSignatureRef.current = '';
@@ -127,7 +143,7 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     return <div className="estimate-phase" id={`record-${key}`} key={key}><div className="estimate-field"><span>{label}</span><MinuteQuickInput label={label} value={draft[key]} mode={timeMode} invalid={invalid} onChange={(value) => { if (value === '' || /^\d+$/.test(value)) update(key, value); }} /></div>{invalid && <p className="error-text" role="alert">{label}の作業時間は0分以上で入力してください。</p>}</div>;
   };
   return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
-    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" disabled={!activeSession && (savedSignature !== draftSignature || edited || !preview.result)} onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>作業タイマーを開く</button><div className="record-action">{!canRecord && <span className="record-warning" aria-hidden="true">⚠️</span>}<button className={`button primary${canRecord ? '' : ' record-inactive'}`} aria-disabled={!canRecord} onClick={openRecord}>制作実績を記録する</button></div></div><div className="estimate-progress-line"><span>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</span><span className={`status ${workStatus === '完了' ? 'done' : workStatus === '着手中' ? 'doing' : workStatus === '中断' ? 'paused' : ''}`}>{workStatus}</span><button type="button" className="estimate-progress-edit" onClick={() => { setDoneValue(done); setEditingProgress(true); }}>Edit</button></div>{editingProgress && <form className="estimate-progress-form" onSubmit={saveProgress}><label htmlFor="estimate-completed">完了{unit}数</label><input id="estimate-completed" type="number" min="0" max={total} step="1" required value={doneValue} onChange={(e) => setDoneValue(e.target.value)} /><span>/ {total} {unit}</span><button type="submit" className="button">保存</button><button type="button" className="button" onClick={() => setEditingProgress(false)}>キャンセル</button></form>}</div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/estimate-simulation?order=${order.id}`)}>お見積もりを表示</button><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
+    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" disabled={!activeSession && (savedSignature !== draftSignature || edited || !preview.result)} onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>作業タイマーを開く</button><div className="record-action">{!canRecord && <span className="record-warning" aria-hidden="true">⚠️</span>}<button className={`button primary${canRecord ? '' : ' record-inactive'}`} aria-disabled={!canRecord} onClick={openRecord}>制作実績を記録する</button></div></div><div className="estimate-progress-line"><span>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</span><span className={`status ${workStatus === '完了' ? 'done' : workStatus === '着手中' ? 'doing' : workStatus === '中断' ? 'paused' : ''}`}>{workStatus}</span><button type="button" className="estimate-progress-edit" onClick={() => { setDoneValue(done); setEditingProgress(true); }}>Edit</button></div>{editingProgress && <form className="estimate-progress-form" onSubmit={saveProgress}><label htmlFor="estimate-completed">完了{unit}数</label><NumericInput id="estimate-completed" min={0} max={total} required value={doneValue} onChange={(value) => setDoneValue(value)} /><span>/ {total} {unit}</span><button type="submit" className="button">保存</button><button type="button" className="button" onClick={() => setEditingProgress(false)}>キャンセル</button></form>}</div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/estimate-simulation?order=${order.id}`)}>お見積もりを表示</button><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
     {saved && savedSignature === draftSignature && !edited && <p className="estimate-saved">見積は自動保存されています · 設定変更前の金額を保持しています</p>}
     {preview.result && savedSignature !== draftSignature && <p className="estimate-saved" role="status">見積を自動保存しています…</p>}
     {issue && <p className="error-text" role="alert">{issue}</p>}
@@ -138,24 +154,37 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
           const selectedBody = line.body?.id === line.bodyId ? line.body : settings.bodies.find((body) => body.id === line.bodyId);
           return <div className="estimate-body-line" key={line.id || index}><div className="item-title"><strong>素材 {index + 1}</strong>{bodyLines.length > 1 && <button type="button" onClick={() => updateBodyLines((lines) => lines.filter((_, i) => i !== index))}>削除</button>}</div>
             {field('ボディ', <select value={line.bodyId || ''} onChange={(e) => updateBodyLines((lines) => lines.map((item, i) => i === index ? { ...item, bodyId: e.target.value, body: undefined } : item))}><option value="">選択してください</option>{line.body && !settings.bodies.some((body) => body.id === line.bodyId) && <option value={line.bodyId}>{line.body.name}</option>}{settings.bodies.map((body) => <option key={body.id} value={body.id}>{body.name}</option>)}</select>)}
-            {field('枚数', <input type="number" min="1" value={line.quantity} onChange={(e) => updateBodyLines((lines) => lines.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />)}
+            {field('枚数', <NumericInput min={1} required value={line.quantity} onChange={(value) => updateBodyLines((lines) => lines.map((item, i) => i === index ? { ...item, quantity: value } : item))} />)}
             {selectedBody && <div className="estimate-body-summary"><div className="summary-row"><span>ボディ仕入れ単価</span><b>{yen(selectedBody.costYen)}</b></div><div className="summary-row"><span>ボディ販売単価</span><b>{yen(selectedBody.saleYen)}</b></div>{selectedBody.memo && <small className="cell-sub">{selectedBody.memo}</small>}</div>}
           </div>;
         })}
         {!plateOnly && <><button type="button" className="button" onClick={() => updateBodyLines((lines) => [...lines, { id: crypto.randomUUID(), bodyId: settings.bodies[0]?.id || '', quantity: 1 }])}>＋ 注文内容を追加</button><div className="summary-row"><span>合計枚数</span><b>{draft.quantity}枚</b></div></>}
-        {!plateOnly && field('色数', <input type="number" min="1" value={draft.colors} onChange={(e) => update('colors', e.target.value)} />)}
-        {!plateOnly && field('プリント箇所数', <input type="number" min="1" value={draft.locations} onChange={(e) => update('locations', e.target.value)} />)}
-        {field('版数', <input type="number" min={plateOnly ? '1' : '0'} value={draft.plates} onChange={(e) => update('plates', e.target.value)} />)}
+        {isDtf && <div className="estimate-dtf-section">
+          {(draft.dtfSheets || []).map((sheet, index) => {
+            const subtotal = sheet.unitYen !== '' && sheet.quantity !== '' ? Number(sheet.unitYen) * Number(sheet.quantity) : null;
+            return <div className="estimate-body-line" key={sheet.id || index}>
+              <div className="item-title"><strong>DTFシート {index + 1}</strong><button type="button" onClick={() => updateDtfSheets((sheets) => sheets.filter((_, i) => i !== index))}>削除</button></div>
+              {field('シート名・メモ（任意）', <input placeholder="例: A3シート" value={sheet.name || ''} onChange={(e) => updateDtfSheets((sheets) => sheets.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} />)}
+              {field('単価（円）', <NumericInput min={0} required value={sheet.unitYen} onChange={(value) => updateDtfSheets((sheets) => sheets.map((item, i) => i === index ? { ...item, unitYen: value } : item))} />)}
+              {field('枚数', <NumericInput min={1} required value={sheet.quantity} onChange={(value) => updateDtfSheets((sheets) => sheets.map((item, i) => i === index ? { ...item, quantity: value } : item))} />)}
+              <div className="summary-row"><span>小計</span><b>{subtotal != null && Number.isFinite(subtotal) ? yen(subtotal) : '—'}</b></div>
+            </div>;
+          })}
+          <button type="button" className="button" onClick={() => updateDtfSheets((sheets) => [...sheets, { id: crypto.randomUUID(), name: '', unitYen: 0, quantity: 1 }])}>＋ DTFシートを追加</button>
+        </div>}
+        {!plateOnly && field('色数', <NumericInput min={1} required value={draft.colors} onChange={(value) => update('colors', value)} />)}
+        {!plateOnly && field('プリント箇所数', <NumericInput min={1} required value={draft.locations} onChange={(value) => update('locations', value)} />)}
+        {!isDtf && field('版数', <NumericInput min={plateOnly ? 1 : 0} required value={draft.plates} onChange={(value) => update('plates', value)} />)}
         {!plateOnly && field('プリント単価の段階', <select value={draft.printTierFrom ?? ''} onChange={(e) => updatePrintTier(e.target.value)}><option value="">枚数から自動選択</option>{settings.printTiers.map((tier) => <option key={tier.from} value={tier.from}>{tier.from}枚から · {yen(tier.yen)}</option>)}</select>)}
-        {!plateOnly && field('プリント単価（円）', <input type="number" min="0" placeholder="空欄なら段階表から自動計算" value={draft.printUnitYen ?? ''} onChange={(e) => update('printUnitYen', e.target.value)} />)}
+        {!plateOnly && field('プリント単価（円）', <NumericInput min={0} placeholder="空欄なら段階表から自動計算" value={draft.printUnitYen ?? ''} onChange={(value) => update('printUnitYen', value)} />)}
       </div></section>
     </aside><div className="estimate-main">
-      <section className="panel"><p className="eyebrow">SALES</p><h2>売上</h2>{result ? <>{!plateOnly && moneyRow('ボディ売上', result.sales.body)}{moneyRow('製版代', result.sales.plate)}{!plateOnly && moneyRow('プリント単価', result.sales.printUnitYen)}{!plateOnly && moneyRow('プリント代', result.sales.print)}{moneyRow('売上合計（税抜）', salesAmounts.subtotal, true)}{moneyRow('消費税（10%）', salesAmounts.tax)}{moneyRow('売上合計（税込）', salesAmounts.total, true)}</> : <p className="muted">{plateOnly ? '版数を入力してください。' : '注文内容とボディを入力してください。'}</p>}</section>
-      {result && <><section className="panel"><p className="eyebrow">COST</p><h2>原価</h2>{!plateOnly && <><p className="muted">ミスで刷り直す枚数: {result.reprints}枚</p>{moneyRow('ボディ仕入れ', result.costs.body)}</>}{result.costs.materials.filter((material) => !plateOnly || material.yen > 0).map((material, i) => <div key={i}>{moneyRow(material.name, material.yen)}</div>)}{result.costs.otherCosts?.map((line, i) => <div key={`other-${i}`}>{moneyRow(line.name, line.amountYen)}</div>)}{savedMatchesInput && !edited && result.costs.extraLines?.map((line, i) => <div key={i}>{moneyRow(line.name, line.amountYen)}</div>)}{moneyRow('原価合計', result.costs.total, true)}</section>
+      <section className="panel"><p className="eyebrow">SALES</p><h2>売上</h2>{result ? <>{!plateOnly && moneyRow('ボディ売上', result.sales.body)}{isDtf ? <>{moneyRow('DTFシート代', result.sales.dtfSheet ?? 0)}{(result.sales.dtfSheets || []).map((sheet, i) => <small className="cell-sub" key={sheet.id || i}>{sheet.name ? `${sheet.name}: ` : ''}{yen(sheet.unitYen)} × {sheet.quantity}枚 = {yen(sheet.amountYen)}</small>)}</> : moneyRow('製版代', result.sales.plate)}{!plateOnly && moneyRow('プリント単価', result.sales.printUnitYen)}{!plateOnly && moneyRow('プリント代', result.sales.print)}{moneyRow('売上合計（税抜）', salesAmounts.subtotal, true)}{moneyRow('消費税（10%）', salesAmounts.tax)}{moneyRow('売上合計（税込）', salesAmounts.total, true)}</> : <p className="muted">{plateOnly ? '版数を入力してください。' : '注文内容とボディを入力してください。'}</p>}</section>
+      {result && <><section className="panel"><p className="eyebrow">COST</p><h2>原価</h2>{!plateOnly && <><p className="muted">ミスで刷り直す枚数: {result.reprints}枚</p>{moneyRow('ボディ仕入れ', result.costs.body)}</>}{isDtf && ((result.costs.dtfSheet ?? 0) > 0 || (result.costs.dtfSheets || []).length > 0) && moneyRow('DTFシート代', result.costs.dtfSheet ?? 0)}{result.costs.materials.filter((material) => !plateOnly || material.yen > 0).map((material, i) => <div key={i}>{moneyRow(material.name, material.yen)}</div>)}{result.costs.otherCosts?.map((line, i) => <div key={`other-${i}`}>{moneyRow(line.name, line.amountYen)}</div>)}{savedMatchesInput && !edited && result.costs.extraLines?.map((line, i) => <div key={i}>{moneyRow(line.name, line.amountYen)}</div>)}{moneyRow('原価合計', result.costs.total, true)}</section>
         <section className="panel"><p className="eyebrow">GROSS PROFIT</p><h2>粗利</h2>{moneyRow('粗利', result.grossProfit, true)}<div className="summary-row"><span>粗利率</span><b>{(result.grossMargin * 100).toFixed(1)}%</b></div>{moneyRow(`1${unit}あたり粗利`, result.grossProfitPerItem)}{!plateOnly && moneyRow('うちミスで失った額', result.mistakeLossYen)}</section>
         <section className="panel"><p className="eyebrow">WORK & TARGET</p><h2>作業時間・目標判定</h2>{[['製版', result.work.plateMinutes], ...(!plateOnly ? [['サイズ調整', result.work.adjustmentMinutes], ['プリント', result.work.printMinutes], ['プレス〜検品〜梱包', result.work.pressMinutes]] : [])].map(([label, minutes]) => <div className="summary-row" key={label}><span>{label}</span><b>{formatWorkMinutes(minutes, timeMode)}</b></div>)}<div className="summary-row soft-highlight"><span>作業人数</span><b>{hasRecordedWorkers ? `${recordedWorkers} 人` : '未入力'}</b></div><div className="summary-row soft-highlight"><span>生産にかかる時間</span><b>{formatWorkMinutes(result.work.productionHours * 60, timeMode)}</b></div><div className="summary-row soft-highlight"><span>のべ作業時間(人時)</span><b>{hasRecordedWorkers ? `${result.work.personHours.toFixed(2)} 人時` : '—'}</b></div>{hasRecordedWorkers && moneyRow('1人1時間あたりの粗利', result.hourlyProfit, true)}{moneyRow('必要な粗利', result.target.requiredProfitYen)}{moneyRow('必要な売上', result.target.requiredSalesYen)}{moneyRow(`1${unit}あたり必要な価格`, result.target.requiredUnitYen)}{moneyRow(`今の見積（1${unit}あたり）`, result.target.currentUnitYen)}{moneyRow(`1${unit}あたりの不足額`, result.target.shortfallPerItemYen, true)}</section></>}
     </div><aside className="estimate-right"><section className="panel"><p className="eyebrow">MATERIALS</p><h2>入力した材料</h2>{(draft.materials || settings.materials).length ? (draft.materials || settings.materials).map((material, i) => <div className="estimate-material-summary" key={i}><div className="summary-row"><span>{material.name}</span><b>{yen(material.unitYen)}</b></div><small className="cell-sub">{material.formula}{material.memo ? ` · ${material.memo}` : ''}</small></div>) : <p className="muted">材料は登録されていません。</p>}<button className="text-link" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文内容と材料を編集 →</button></section>
-      <section className="panel"><p className="eyebrow">TIME & STAFF</p><h2>作業時間・人員</h2><p className="muted">タイマー完了時に計測した時間と人数が反映されます。手入力でも変更できます。各工程の作業時間は任意です（未入力は0分として扱われます）。制作実績の記録には作業スタッフ人数が必要です。</p><div className="time-mode-switch" role="group" aria-label="作業時間の表示形式"><span>表示形式</span><button type="button" className={timeMode === 'minutes' ? 'selected' : ''} aria-pressed={timeMode === 'minutes'} onClick={() => setTimeMode('minutes')}>分</button><button type="button" className={timeMode === 'hours' ? 'selected' : ''} aria-pressed={timeMode === 'hours'} onClick={() => setTimeMode('hours')}>時・分</button></div><div id="record-workers">{field('作業スタッフ人数（職員を除く） *', <input type="number" min="1" max="6" step="1" required aria-invalid={showRecordErrors && !validWorkers} value={draft.workers ?? ''} onChange={(e) => update('workers', e.target.value)} />)}{showRecordErrors && !validWorkers && <p className="error-text" role="alert">作業人数を1〜6人で入力してください。</p>}</div>{timeField('plateMinutes', '製版')}{!plateOnly && phases.map(([, key, label]) => timeField(key, label))}{showRecordErrors && validWorkers && invalidTimes.length === 0 && !recordSaved && <p className="error-text" role="alert">入力内容の自動保存が完了してから記録してください。</p>}</section>
+      <section className="panel"><p className="eyebrow">TIME & STAFF</p><h2>作業時間・人員</h2><p className="muted">タイマー完了時に計測した時間と人数が反映されます。手入力でも変更できます。各工程の作業時間は任意です（未入力は0分として扱われます）。制作実績の記録には作業スタッフ人数が必要です。</p><div className="time-mode-switch" role="group" aria-label="作業時間の表示形式"><span>表示形式</span><button type="button" className={timeMode === 'minutes' ? 'selected' : ''} aria-pressed={timeMode === 'minutes'} onClick={() => setTimeMode('minutes')}>分</button><button type="button" className={timeMode === 'hours' ? 'selected' : ''} aria-pressed={timeMode === 'hours'} onClick={() => setTimeMode('hours')}>時・分</button></div><div id="record-workers">{field('作業スタッフ人数（職員を除く） *', <NumericInput min={1} max={6} required aria-invalid={showRecordErrors && !validWorkers} value={draft.workers ?? ''} onChange={(value) => update('workers', value)} />)}{showRecordErrors && !validWorkers && <p className="error-text" role="alert">作業人数を1〜6人で入力してください。</p>}</div>{timeField('plateMinutes', '製版')}{!plateOnly && phases.map(([, key, label]) => timeField(key, label))}{showRecordErrors && validWorkers && invalidTimes.length === 0 && !recordSaved && <p className="error-text" role="alert">入力内容の自動保存が完了してから記録してください。</p>}</section>
       <section className="panel"><p className="eyebrow">PERFORMANCE</p><h2>制作実績</h2><p className="muted">この注文の作業記録: {recordedSessions.length}件</p><button className="text-link" onClick={() => onNavigate(`/records?order=${order.id}`)}>制作実績を見る →</button></section>
     </aside></div><div className="estimate-target" aria-label="時給の目標と見積結果"><div className="estimate-target-inner"><div className="estimate-target-metric"><small>目標時給</small><strong>{yen(settings.targetHourlyYen)} / 人時</strong></div>{hasRecordedWorkers && <div className="estimate-target-metric"><small>1人1時間あたりの粗利</small><strong>{result ? yen(result.hourlyProfit) : '—'} / 人時</strong></div>}{hasRecordedWorkers && result && !activeSession && <span className={`estimate-target-status ${result.target.met ? 'met' : 'unmet'}`} role="status">{result.target.met ? '目標時給を達成' : '目標時給に未達'}</span>}</div></div></>;
 }

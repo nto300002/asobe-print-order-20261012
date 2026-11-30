@@ -422,3 +422,44 @@ test('注文の工程タイマーは開始・停止後も累積時間を保持�
   state = applyAction(state, { type: 'estimate.phase.stop', orderId: 'o1', phase: 'print' }, 150000);
   assert.equal(state.orders[0].phaseTimers.print.elapsedMs, 90000);
 });
+
+test('DTFオーダーの作成・見積保存・制作実績記録が一連で動作する', () => {
+  const baseSettings = emptyState().estimateSettings;
+  const oppOnly = baseSettings.materials.filter((m) => m.id === 'opp');
+  const dtfInput = {
+    kind: 'print',
+    printMethod: 'DTF',
+    bodyId: '5001-white-s-xl',
+    quantity: 4,
+    colors: 1,
+    locations: 1,
+    plates: 0,
+    workers: 2,
+    materials: oppOnly,
+    dtfSheets: [{ id: 's1', name: 'A3シート', unitYen: 1320, quantity: 1 }],
+  };
+  let state = run(emptyState(), {
+    type: 'order.create',
+    order: { ...order, printMethod: 'DTF', items: [{ id: 'i1', quantity: 4 }], orderInput: dtfInput },
+  });
+  assert.equal(state.orders[0].orderInput.printMethod, 'DTF');
+  assert.equal(state.orders[0].orderInput.plates, 0);
+  state = run(state, { type: 'estimate.save', orderId: 'o1', input: dtfInput });
+  assert.equal(state.orders[0].estimate.result.sales.plate, 0);
+  assert.equal(state.orders[0].estimate.result.sales.dtfSheet, 1320);
+  assert.equal(state.orders[0].estimate.result.costs.dtfSheet, 1320);
+  state = run(state, { type: 'record.create', id: 'dtf-rec', orderId: 'o1', completedQuantity: 4 });
+  assert.equal(completedForOrder(state, 'o1'), 4);
+
+  // シルクスクリーンへ切り替えた場合は残留 dtfSheets を除去して保存する
+  const silkState = run(emptyState(), {
+    type: 'order.create',
+    order: {
+      ...order,
+      printMethod: 'シルクスクリーン',
+      items: [{ id: 'i1', quantity: 4 }],
+      orderInput: { ...dtfInput, printMethod: 'シルクスクリーン', plates: 1, dtfSheets: [{ id: 's1', name: '', unitYen: '', quantity: 1 }] },
+    },
+  });
+  assert.equal(silkState.orders[0].orderInput.dtfSheets, undefined);
+});

@@ -1,12 +1,14 @@
-// Version 2: approved keys in the serialized app_state business document.
+// Version 3: approved keys in the serialized app_state business document.
 // A new key must be reviewed and added here before it can leave the application.
-export const jsonPolicyVersion = 2;
+export const jsonPolicyVersion = 3;
 
 const shared = {
   body: 'costYen id memo name saleYen',
   settings: 'adjustmentEvery adjustmentMinutes basicFieldOrder bodies bodyCatalogVersion materials mistakeRate plateSaleYen pressMinutesPerItem printMinutesPerUnit printTiers targetHourlyYen workers',
-  input: 'adjustmentMinutes body bodyId bodyLines colors kind locations materials otherCosts plateMinutes plates pressMinutes printMinutes printTierFrom printUnitYen quantity workers',
+  input: 'adjustmentMinutes body bodyId bodyLines colors dtfSheets kind locations materials otherCosts plateMinutes plates pressMinutes printMethod printMinutes printTierFrom printUnitYen quantity workers',
   material: 'formula id memo name unitYen',
+  dtfSheetInput: 'id name quantity unitYen',
+  dtfSheetResult: 'amountYen id name quantity unitYen',
 } as const;
 
 const policy: Record<string, string> = {
@@ -25,16 +27,19 @@ const policy: Record<string, string> = {
   '$.orders[].estimate.input.body': shared.body,
   '$.orders[].estimate.input.bodyLines[]': 'body bodyId id quantity',
   '$.orders[].estimate.input.bodyLines[].body': shared.body,
+  '$.orders[].estimate.input.dtfSheets[]': shared.dtfSheetInput,
   '$.orders[].estimate.input.materials[]': shared.material,
   '$.orders[].estimate.input.otherCosts[]': 'amountYen id name',
   '$.orders[].estimate.result': 'body bodyLines colors costs grossMargin grossProfit grossProfitPerItem hourlyProfit kind locations mistakeLossYen plates quantity reprints sales target work',
   '$.orders[].estimate.result.body': shared.body,
   '$.orders[].estimate.result.bodyLines[]': 'body bodyId id quantity reprints',
   '$.orders[].estimate.result.bodyLines[].body': shared.body,
-  '$.orders[].estimate.result.costs': 'body film filmPrint ink materials opp otherCosts plate total',
+  '$.orders[].estimate.result.costs': 'body dtfSheet dtfSheets film filmPrint ink materials opp otherCosts plate total',
+  '$.orders[].estimate.result.costs.dtfSheets[]': shared.dtfSheetResult,
   '$.orders[].estimate.result.costs.materials[]': 'formula id memo name unitYen yen',
   '$.orders[].estimate.result.costs.otherCosts[]': 'amountYen id name',
-  '$.orders[].estimate.result.sales': 'body plate print printTierFrom printUnitYen total',
+  '$.orders[].estimate.result.sales': 'body dtfSheet dtfSheets plate print printTierFrom printUnitYen total',
+  '$.orders[].estimate.result.sales.dtfSheets[]': shared.dtfSheetResult,
   '$.orders[].estimate.result.target': 'currentUnitYen hourlyYen met requiredProfitYen requiredSalesYen requiredUnitYen shortfallPerItemYen',
   '$.orders[].estimate.result.work': 'adjustmentMinutes personHours plateMinutes pressMinutes printMinutes productionHours workers',
   '$.orders[].estimate.settings': shared.settings,
@@ -46,6 +51,7 @@ const policy: Record<string, string> = {
   '$.orders[].orderInput.body': shared.body,
   '$.orders[].orderInput.bodyLines[]': 'body bodyId id quantity',
   '$.orders[].orderInput.bodyLines[].body': shared.body,
+  '$.orders[].orderInput.dtfSheets[]': shared.dtfSheetInput,
   '$.orders[].orderInput.materials[]': shared.material,
   '$.orders[].orderInput.otherCosts[]': 'amountYen id name',
   '$.sessions[]': 'assistanceSegments completedAt completedQuantity durationOverrideMs finishedAt id memo orderId people phaseMinutes phaseTimers reviewedAt segments staffHelp startedAt status',

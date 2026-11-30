@@ -34,3 +34,47 @@ test('製版のみの見積書には製版売上だけを計上する', () => {
   assert.deepEqual(quote.amounts, { subtotal: 12000, tax: 1200, total: 13200 });
   assert.equal(quotationPerPiece(quote), null);
 });
+
+test('DTFオーダーの見積書はDTFシート代を売上に含め、dtfSheets未設定でも算出できる', () => {
+  const settings = defaultEstimateSettings();
+  const oppOnly = settings.materials.filter((m) => m.id === 'opp');
+  const input = {
+    bodyId: settings.bodies[0].id,
+    quantity: 4,
+    colors: 1,
+    locations: 1,
+    plates: 0,
+    materials: oppOnly,
+    dtfSheets: [{ id: 's1', name: 'A3', unitYen: 1320, quantity: 2 }],
+  };
+  const quote = quotationForOrder({ customerName: 'DTF顧客', printMethod: 'DTF', orderInput: input }, settings);
+  assert.equal(quote.result.sales.plate, 0);
+  assert.equal(quote.result.sales.dtfSheet, 2640);
+  assert.equal(quote.amounts.subtotal, Math.round(quote.result.sales.total));
+  assert.ok(quotationPerPiece(quote) > 0);
+
+  const legacyQuote = quotationForOrder({
+    customerName: '旧DTF顧客',
+    printMethod: 'DTF',
+    orderInput: { bodyId: settings.bodies[0].id, quantity: 4, colors: 1, locations: 1, plates: 0 },
+  }, settings);
+  assert.equal(legacyQuote.result.sales.dtfSheet, 0);
+  assert.equal(legacyQuote.result.sales.plate, 0);
+
+  // 旧データで plates=1 のまま保存された saved.result（製版代6000円含む）がある場合も再計算し内訳と合計を一致させる
+  const staleInput = { bodyId: settings.bodies[0].id, quantity: 4, colors: 1, locations: 1, plates: 1 };
+  const staleSavedResult = calculateEstimate(staleInput, settings);
+  assert.equal(staleSavedResult.sales.plate, 6000);
+  const reconciledQuote = quotationForOrder({
+    customerName: '旧DTF版数あり顧客',
+    printMethod: 'DTF',
+    orderInput: staleInput,
+    estimate: { input: staleInput, settings, result: staleSavedResult },
+  }, settings);
+  assert.equal(reconciledQuote.result.sales.plate, 0);
+  assert.equal(reconciledQuote.result.sales.dtfSheet, 0);
+  assert.equal(
+    reconciledQuote.result.sales.total,
+    reconciledQuote.result.sales.body + reconciledQuote.result.sales.dtfSheet + reconciledQuote.result.sales.print,
+  );
+});
