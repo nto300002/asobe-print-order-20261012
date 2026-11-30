@@ -24,3 +24,24 @@ test('工程タイマー内の未知のキーは引き続き拒否する', () =>
   state.sessions = [{ phaseTimers: { secret: { elapsedMs: 1, startedAt: null } } }];
   assert.throws(() => assertApprovedState(state), /Unapproved JSON key at \$\.sessions\[\]\.phaseTimers\.secret/);
 });
+
+test('DTFオーダーと見積結果をポリシーv3で業務データとして出力できる', () => {
+  const oppOnly = emptyState().estimateSettings.materials.filter((m) => m.id === 'opp');
+  const dtfInput = {
+    kind: 'print',
+    printMethod: 'DTF',
+    bodyId: '5001-white-s-xl',
+    quantity: 4,
+    colors: 1,
+    locations: 1,
+    plates: 0,
+    materials: oppOnly,
+    dtfSheets: [{ id: 's1', name: 'A3', unitYen: 1320, quantity: 1 }],
+  };
+  let state = applyAction(emptyState(), {
+    type: 'order.create',
+    order: { ...order, printMethod: 'DTF', items: [{ id: 'i1', quantity: 4 }], orderInput: dtfInput },
+  }, 1000);
+  state = applyAction(state, { type: 'estimate.save', orderId: 'o1', input: dtfInput }, 2000);
+  assert.doesNotThrow(() => assertApprovedState(state));
+});
