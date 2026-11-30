@@ -71,11 +71,11 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     catch { return saved.result; }
   }, [saved]);
   const bodyLines = bodyLinesForInput(draft);
-  const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(normalizeTimeFields(order.orderInput)) === JSON.stringify(normalizeTimeFields(saved.input)));
+  const savedMatchesInput = saved && (!order.orderInput || JSON.stringify(order.orderInput) === JSON.stringify(saved.input));
   const draftSignature = JSON.stringify(normalizedDraft);
-  const savedSignature = saved ? JSON.stringify(normalizeTimeFields(saved.input)) : '';
-  const result = savedMatchesInput && !edited ? savedResult : preview.result;
-  const issue = savedMatchesInput && !edited ? '' : preview.error;
+  const savedSignature = saved ? JSON.stringify(saved.input) : '';
+  const result = savedMatchesInput && savedSignature === draftSignature && !edited ? savedResult : preview.result;
+  const issue = savedMatchesInput && savedSignature === draftSignature && !edited ? '' : preview.error;
   useEffect(() => {
     if (savedSignature === draftSignature) {
       savingSignatureRef.current = '';

@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-
-const QUICK_MINUTES = [10, 30, 60];
-
-function toHalfWidthDigits(raw) {
-  return String(raw ?? '')
-    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-    .replace(/[^\d]/g, '');
-}
+import {
+  finalizeMinuteInput,
+  QUICK_MINUTES,
+  sanitizeMinuteInput,
+  toggleQuickMinute,
+  toHalfWidthDigits,
+} from '../lib/minute-input.mjs';
 
 export function formatWorkMinutes(value, mode = 'minutes') {
   const minutes = Math.max(0, Math.ceil(Number(value) || 0));
@@ -33,7 +32,7 @@ export function MinuteQuickInput({ label, value, mode, onChange, invalid }) {
   const numericValue = isEmpty ? 0 : Math.max(0, Math.trunc(Number(digits) || 0));
 
   const commitPreset = (preset) => {
-    const next = String(preset);
+    const next = toggleQuickMinute(text, preset);
     composingRef.current = false;
     setText(next);
     onChange(next);
@@ -45,7 +44,7 @@ export function MinuteQuickInput({ label, value, mode, onChange, invalid }) {
       setText(raw);
       return;
     }
-    const sanitized = toHalfWidthDigits(raw);
+    const sanitized = sanitizeMinuteInput(raw);
     setText(sanitized);
     onChange(sanitized);
   };
@@ -56,16 +55,20 @@ export function MinuteQuickInput({ label, value, mode, onChange, invalid }) {
 
   const handleCompositionEnd = (event) => {
     composingRef.current = false;
-    const sanitized = toHalfWidthDigits(event.currentTarget.value);
+    const sanitized = sanitizeMinuteInput(event.currentTarget.value);
     setText(sanitized);
     onChange(sanitized);
+  };
+
+  const handleFocus = (event) => {
+    focusedRef.current = true;
+    event.currentTarget.select();
   };
 
   const handleBlur = (event) => {
     focusedRef.current = false;
     composingRef.current = false;
-    const sanitized = toHalfWidthDigits(event.currentTarget.value);
-    const normalized = sanitized === '' ? '0' : String(Number(sanitized));
+    const normalized = finalizeMinuteInput(event.currentTarget.value);
     setText(normalized);
     onChange(normalized);
   };
@@ -94,7 +97,7 @@ export function MinuteQuickInput({ label, value, mode, onChange, invalid }) {
           value={text}
           aria-label={`${label}の分数を自由入力`}
           aria-invalid={invalid || undefined}
-          onFocus={() => { focusedRef.current = true; }}
+          onFocus={handleFocus}
           onChange={handleChange}
           onCompositionStart={handleCompositionStart}
           onCompositionEnd={handleCompositionEnd}
@@ -106,5 +109,3 @@ export function MinuteQuickInput({ label, value, mode, onChange, invalid }) {
     {mode === 'hours' && <div className="minute-hours-hint">{formatWorkMinutes(numericValue, 'hours')}</div>}
   </div>;
 }
-
-export const MinuteWheelPicker = MinuteQuickInput;
