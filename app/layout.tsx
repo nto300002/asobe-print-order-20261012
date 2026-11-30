@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { getChatGPTUser, appSessionPath, chatGPTSignOutPath } from './chatgpt-auth';
 import { authorizeStaff } from '@/lib/staff-access.mjs';
 import { bootstrapOwner } from '@/lib/staff-auth';
+import { ToastHotbar } from './toast-hotbar.jsx';
 import "./globals.css";
 
 export const dynamic = 'force-dynamic';
@@ -27,5 +28,5 @@ export default async function RootLayout({
   await bootstrapOwner(user);
   const access = await authorizeStaff(user, env.DB, 'viewer');
   if (access.status !== 200) return <html lang="ja"><body><main className="access-page"><div className="access-card"><h1>利用許可が必要です</h1><p>管理者にこのサイト利用者IDを伝え、職員台帳への登録を依頼してください。</p><code>{user.userId}</code><p>{user.displayName}</p><a href={chatGPTSignOutPath('/')} target="_top">ログアウト</a></div></main></body></html>;
-  return <html lang="ja"><body data-staff-role={access.account.role}><div className="staff-session"><span>{user.displayName}（{access.account.role === 'admin' ? '管理' : access.account.role === 'editor' ? '編集' : '閲覧'}）</span>{access.account.role === 'admin' && <a href="/staff" data-tutorial="staff-link">職員台帳・操作記録</a>}<a href={chatGPTSignOutPath('/')} target="_top">ログアウト</a></div>{children}<script defer src="/idle-session.js" /></body></html>;
+  return <html lang="ja"><body data-staff-role={access.account.role}><div className="staff-session"><span>{user.displayName}（{access.account.role === 'admin' ? '管理' : access.account.role === 'editor' ? '編集' : '閲覧'}）</span>{access.account.role === 'admin' && <a href="/staff" data-tutorial="staff-link">職員台帳・操作記録</a>}<a href={chatGPTSignOutPath('/')} target="_top">ログアウト</a></div>{children}<ToastHotbar /><script defer src="/idle-session.js" /></body></html>;
 }
