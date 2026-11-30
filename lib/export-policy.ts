@@ -1,14 +1,14 @@
-// Version 3: approved keys in the serialized app_state business document.
+// Version 4: approved keys in the serialized app_state business document.
 // A new key must be reviewed and added here before it can leave the application.
-export const jsonPolicyVersion = 3;
+export const jsonPolicyVersion = 4;
 
 const shared = {
   body: 'costYen id memo name saleYen',
   settings: 'adjustmentEvery adjustmentMinutes basicFieldOrder bodies bodyCatalogVersion materials mistakeRate plateSaleYen pressMinutesPerItem printMinutesPerUnit printTiers targetHourlyYen workers',
   input: 'adjustmentMinutes body bodyId bodyLines colors dtfSheets kind locations materials otherCosts plateMinutes plates pressMinutes printMethod printMinutes printTierFrom printUnitYen quantity workers',
   material: 'formula id memo name unitYen',
-  dtfSheetInput: 'id name quantity unitYen',
-  dtfSheetResult: 'amountYen id name quantity unitYen',
+  dtfSheetInput: 'costYen id name quantity saleYen unitYen',
+  dtfSheetResult: 'amountYen costYen id name quantity saleYen unitYen',
 } as const;
 
 const policy: Record<string, string> = {

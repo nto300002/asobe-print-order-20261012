@@ -25,7 +25,7 @@ test('工程タイマー内の未知のキーは引き続き拒否する', () =>
   assert.throws(() => assertApprovedState(state), /Unapproved JSON key at \$\.sessions\[\]\.phaseTimers\.secret/);
 });
 
-test('DTFオーダーと見積結果をポリシーv3で業務データとして出力できる', () => {
+test('DTFオーダーと見積結果をポリシーv4で業務データとして出力できる', () => {
   const oppOnly = emptyState().estimateSettings.materials.filter((m) => m.id === 'opp');
   const dtfInput = {
     kind: 'print',
@@ -36,7 +36,7 @@ test('DTFオーダーと見積結果をポリシーv3で業務データとして
     locations: 1,
     plates: 0,
     materials: oppOnly,
-    dtfSheets: [{ id: 's1', name: 'A3', unitYen: 1320, quantity: 1 }],
+    dtfSheets: [{ id: 's1', name: 'A3', costYen: 1320, saleYen: 2000, quantity: 1 }],
   };
   let state = applyAction(emptyState(), {
     type: 'order.create',
