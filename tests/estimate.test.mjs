@@ -236,7 +236,7 @@ test('製版のみはボディ・印刷入力なしで版材原価と製版売�
   assert.throws(() => calculateEstimate({ kind: 'plate-only', plates: 0 }, defaultEstimateSettings()), /版数/);
 });
 
-test('DTF見積は製版代0でDTFシート代を売上・原価の両方に計上し、プリント代を維持する', () => {
+test('DTF見積は製版代0で仕入れ単価を原価・販売単価を売上へ別々に計上し、プリント代を維持する', () => {
   const s = settings();
   const oppOnly = s.materials.filter((m) => m.id === 'opp');
   const result = calculateEstimate({
@@ -245,20 +245,30 @@ test('DTF見積は製版代0でDTFシート代を売上・原価の両方に計�
     plates: 9,
     materials: oppOnly,
     dtfSheets: [
-      { id: 'd1', name: 'A3シート', unitYen: 1320, quantity: 2 },
-      { id: 'd2', name: 'A4シート', unitYen: 700, quantity: 1 },
+      { id: 'd1', name: 'A3シート', costYen: 1320, saleYen: 2000, quantity: 2 },
+      { id: 'd2', name: 'A4シート', costYen: 700, saleYen: 1100, quantity: 1 },
     ],
   }, s);
   assert.equal(result.plates, 0);
   assert.equal(result.sales.plate, 0);
-  assert.equal(result.sales.dtfSheet, 3340);
+  assert.equal(result.sales.dtfSheet, 5100);
   assert.equal(result.sales.dtfSheets.length, 2);
   assert.equal(result.sales.print, 2000);
-  assert.equal(result.sales.total, result.sales.body + 3340 + 2000);
+  assert.equal(result.sales.total, result.sales.body + 5100 + 2000);
   assert.equal(result.costs.dtfSheet, 3340);
   assert.equal(result.costs.materials.length, 1);
   assert.equal(result.costs.materials[0].yen, 40);
   assert.equal(result.costs.total, result.costs.body + 3340 + 40);
+
+  // 旧形式（unitYenのみ）の後方互換
+  const legacy = calculateEstimate({
+    ...input(4),
+    printMethod: 'DTF',
+    materials: oppOnly,
+    dtfSheets: [{ id: 'd-old', name: '旧A3', unitYen: 1320, quantity: 2 }],
+  }, s);
+  assert.equal(legacy.sales.dtfSheet, 2640);
+  assert.equal(legacy.costs.dtfSheet, 2640);
 });
 
 test('既存DTFオーダー（dtfSheets未設定）もエラーにならず0円フォールバックする', () => {
