@@ -242,7 +242,13 @@ function OrderForm({ order, settings, onCancel, onSave }) {
         printMethod: initialPrintMethod,
         bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity,
         ...(!legacyMultiple ? { bodyLines: structuredClone(bodyLines) } : {}),
-        dtfSheets: structuredClone(savedInput?.dtfSheets || []),
+        dtfSheets: structuredClone(savedInput?.dtfSheets || []).map((sheet) => ({
+          id: sheet.id || uid(),
+          name: sheet.name || '',
+          costYen: sheet.costYen !== undefined ? sheet.costYen : (sheet.unitYen ?? ''),
+          saleYen: sheet.saleYen !== undefined ? sheet.saleYen : (sheet.unitYen ?? ''),
+          quantity: sheet.quantity ?? 1,
+        })),
         colors: savedInput?.colors ?? 1, locations: savedInput?.locations ?? 1,
         plates: isDtfPrintMethod(initialPrintMethod) ? 0 : (savedInput?.plates ?? 1),
         printTierFrom: savedInput?.printTierFrom ?? '',
@@ -286,7 +292,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     const dtf = isDtfPrintMethod(method);
     const currentSheets = current.orderInput.dtfSheets || [];
     const nextSheets = dtf && currentSheets.length === 0 && !order
-      ? [{ id: uid(), name: '', unitYen: '', quantity: 1 }]
+      ? [{ id: uid(), name: '', costYen: '', saleYen: '', quantity: 1 }]
       : currentSheets;
     const nextMaterials = materialsTouched
       ? current.orderInput.materials
@@ -313,7 +319,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
       dtfSheets: (current.orderInput.dtfSheets || []).map((sheet, i) => i === index ? { ...sheet, ...patch } : sheet),
     },
   }));
-  const addDtfSheet = () => setInput('dtfSheets', [...(form.orderInput.dtfSheets || []), { id: uid(), name: '', unitYen: '', quantity: 1 }]);
+  const addDtfSheet = () => setInput('dtfSheets', [...(form.orderInput.dtfSheets || []), { id: uid(), name: '', costYen: '', saleYen: '', quantity: 1 }]);
   const removeDtfSheet = (index) => setInput('dtfSheets', (form.orderInput.dtfSheets || []).filter((_, i) => i !== index));
   const setMaterial = (index, patch) => {
     setMaterialsTouched(true);
@@ -342,7 +348,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="注文内容と材料を登録します。" />
     <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="注文種別 *"><select value={form.orderInput.kind} disabled={legacyMultiple} onChange={(e) => chooseKind(e.target.value)}><option value="print">印刷込み</option><option value="plate-only">製版のみ</option></select></Field><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label={`内容${order ? '' : ' *'}`}><input required={!order} value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label={`プリント方法${!plateOnly && !order ? ' *' : ''}`}><select required={!plateOnly && !order} disabled={plateOnly} value={form.printMethod} onChange={(e) => choosePrintMethod(e.target.value)}><option value="">選択してください</option><option value="シルクスクリーン">シルクスクリーン</option><option value="DTF">DTF</option>{legacyPrintMethod && <option value={legacyPrintMethod}>{legacyPrintMethod}（既存値）</option>}</select></Field><Field label={`納期${order ? '' : ' *'}`}><input type="date" required={!order} value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label={`引き渡し日${order ? '' : ' *'}`}><input type="date" required={!order} value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
     {!showOrderSections ? <section className="panel form-panel"><p className="muted">プリント方法を選択すると注文内容・材料の入力欄が表示されます。</p></section> : <>
-    <section className="panel form-panel"><div className="section-head"><h2>注文内容</h2>{!plateOnly && !legacyMultiple && <button type="button" className="button" onClick={addBodyLine}>＋ 注文内容を追加</button>}</div><p className="muted">{plateOnly ? '版数と材料を入力してください。ボディ・印刷の費用は計上しません。' : isDtf ? '素材ごとにボディと枚数を入力し、必要に応じてDTFシートの単価・枚数を追加してください。' : '素材ごとにボディと枚数を入力します。販売単価は仕入れ単価から自動計算します。'}</p>
+    <section className="panel form-panel"><div className="section-head"><h2>注文内容</h2>{!plateOnly && !legacyMultiple && <button type="button" className="button" onClick={addBodyLine}>＋ 注文内容を追加</button>}</div><p className="muted">{plateOnly ? '版数と材料を入力してください。ボディ・印刷の費用は計上しません。' : isDtf ? '素材ごとにボディと枚数を入力し、必要に応じてDTFシートの仕入れ単価（原価）・販売単価（売上）・枚数を追加してください。' : '素材ごとにボディと枚数を入力します。販売単価は仕入れ単価から自動計算します。'}</p>
       {!plateOnly && !legacyMultiple && <div className="order-materials">{form.orderInput.bodyLines.map((line, index) => {
         const customId = `custom-body-${line.id}`;
         const body = line.body || settings.bodies.find((entry) => entry.id === line.bodyId) || { id: customId, name: '', costYen: 0, saleYen: 0, memo: '' };
@@ -356,15 +362,14 @@ function OrderForm({ order, settings, onCancel, onSave }) {
           <Field label="ボディのメモ"><input value={body.memo || ''} onChange={(e) => updateBodyLine(index, { bodyId: customId, body: { ...body, id: customId, memo: e.target.value } })} /></Field>
         </div></div>;
       })}</div>}
-      {isDtf && <div className="order-materials"><div className="section-head"><h3>DTFシート</h3><button type="button" className="button" onClick={addDtfSheet}>＋ DTFシートを追加</button></div>{(form.orderInput.dtfSheets || []).length ? (form.orderInput.dtfSheets || []).map((sheet, index) => {
-        const subtotal = sheet.unitYen !== '' && sheet.quantity !== '' ? Number(sheet.unitYen) * Number(sheet.quantity) : null;
-        return <div className="item-card" key={sheet.id || index}><div className="item-title"><strong>DTFシート {index + 1}</strong><button type="button" onClick={() => removeDtfSheet(index)}>削除</button></div><div className="form-grid">
+      {isDtf && <div className="order-materials"><div className="section-head"><h3>DTFシート</h3><button type="button" className="button" onClick={addDtfSheet}>＋ DTFシートを追加</button></div>{(form.orderInput.dtfSheets || []).length ? (form.orderInput.dtfSheets || []).map((sheet, index) => (
+        <div className="item-card" key={sheet.id || index}><div className="item-title"><strong>DTFシート {index + 1}</strong><button type="button" onClick={() => removeDtfSheet(index)}>削除</button></div><div className="form-grid">
           <Field label="シート名・メモ（任意）"><input placeholder="例: A3シート" value={sheet.name || ''} onChange={(e) => setDtfSheet(index, { name: e.target.value })} /></Field>
-          <Field label="単価（円） *"><NumericInput min={0} required value={sheet.unitYen} onChange={(value) => setDtfSheet(index, { unitYen: value })} /></Field>
+          <Field label="仕入れ単価（円） *"><NumericInput min={0} required value={sheet.costYen !== undefined ? sheet.costYen : (sheet.unitYen ?? '')} onChange={(value) => setDtfSheet(index, { costYen: value })} /></Field>
           <Field label="枚数 *"><NumericInput min={1} required value={sheet.quantity} onChange={(value) => setDtfSheet(index, { quantity: value })} /></Field>
-          <Field label="小計（円・自動計算）"><input type="text" readOnly value={subtotal != null && Number.isFinite(subtotal) ? yen(subtotal) : '—'} /></Field>
-        </div></div>;
-      }) : <p className="muted">DTFシートはまだ追加されていません（0件のままでも保存できます）。</p>}</div>}
+          <Field label="販売単価（円） *"><NumericInput min={0} required value={sheet.saleYen !== undefined ? sheet.saleYen : (sheet.unitYen ?? '')} onChange={(value) => setDtfSheet(index, { saleYen: value })} /></Field>
+        </div></div>
+      )) : <p className="muted">DTFシートはまだ追加されていません（0件のままでも保存できます）。</p>}</div>}
       <div className="form-grid">
         {!plateOnly && legacyMultiple && <><Field label="ボディ名 *"><input required value={form.orderInput.body.name} onChange={(e) => setInput('body', { ...form.orderInput.body, name: e.target.value })} /></Field><Field label="合計枚数"><input value={form.orderInput.quantity} readOnly /></Field></>}
         {!plateOnly && <><Field label="色数 *"><NumericInput min={1} required value={form.orderInput.colors} onChange={(value) => setInput('colors', value)} /></Field>

@@ -436,7 +436,7 @@ test('DTFオーダーの作成・見積保存・制作実績記録が一連で�
     plates: 0,
     workers: 2,
     materials: oppOnly,
-    dtfSheets: [{ id: 's1', name: 'A3シート', unitYen: 1320, quantity: 1 }],
+    dtfSheets: [{ id: 's1', name: 'A3シート', costYen: 1320, saleYen: 2000, quantity: 1 }],
   };
   let state = run(emptyState(), {
     type: 'order.create',
@@ -446,7 +446,7 @@ test('DTFオーダーの作成・見積保存・制作実績記録が一連で�
   assert.equal(state.orders[0].orderInput.plates, 0);
   state = run(state, { type: 'estimate.save', orderId: 'o1', input: dtfInput });
   assert.equal(state.orders[0].estimate.result.sales.plate, 0);
-  assert.equal(state.orders[0].estimate.result.sales.dtfSheet, 1320);
+  assert.equal(state.orders[0].estimate.result.sales.dtfSheet, 2000);
   assert.equal(state.orders[0].estimate.result.costs.dtfSheet, 1320);
   state = run(state, { type: 'record.create', id: 'dtf-rec', orderId: 'o1', completedQuantity: 4 });
   assert.equal(completedForOrder(state, 'o1'), 4);
