@@ -189,14 +189,25 @@ test('タイマー完了は工程時間と人数だけを反映し、制作実�
   assert.equal(unreviewedSessions(state).length, 1);
 });
 
-test('制作実績には注文内容、工程時間、人数、完了枚数を必須とする', () => {
+test('制作実績には注文内容、人数、完了枚数を必須とし、各工程の未入力・0分を許容する', () => {
   let state = run(emptyState(), { type: 'order.create', order });
   assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 }), /注文内容/);
   const input = { bodyId: '5001-white-s-xl', quantity: 10, colors: 1, locations: 1, plates: 1, workers: 2, plateMinutes: 1 };
   state = run(emptyState(), { type: 'order.create', order: { ...order, orderInput: input } });
-  assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 }), /各工程の作業時間/);
+  // 未入力の工程は 0 分として扱われ、記録できる
+  let partialState = run(state, { type: 'record.create', id: 'partial', orderId: 'o1', completedQuantity: 1 });
+  assert.equal(partialState.sessions[0].durationOverrideMs, 60000);
+  assert.deepEqual(partialState.sessions[0].phaseMinutes, { plateMinutes: 1, adjustmentMinutes: 0, printMinutes: 0, pressMinutes: 0 });
+  // 全工程が未入力または 0 分でも記録できる
+  let zeroState = run(emptyState(), { type: 'order.create', order: { ...order, orderInput: { ...input, plateMinutes: '' } } });
+  zeroState = run(zeroState, { type: 'record.create', id: 'zero', orderId: 'o1', completedQuantity: 1 });
+  assert.equal(zeroState.sessions[0].durationOverrideMs, 0);
+  assert.deepEqual(zeroState.sessions[0].phaseMinutes, { plateMinutes: 0, adjustmentMinutes: 0, printMinutes: 0, pressMinutes: 0 });
+  // 0 分を含む組み合わせも記録できる
   state = run(state, { type: 'estimate.save', orderId: 'o1', input: { ...input, adjustmentMinutes: 0, printMinutes: 1, pressMinutes: 1 } });
-  assert.throws(() => run(state, { type: 'record.create', orderId: 'o1', completedQuantity: 1 }), /0より大きい/);
+  let zeroAdjState = run(state, { type: 'record.create', id: 'zero-adj', orderId: 'o1', completedQuantity: 1 });
+  assert.equal(zeroAdjState.sessions[0].durationOverrideMs, 180000);
+  // 通常の全工程入力と完了枚数未入力チェック
   state = run(state, { type: 'estimate.save', orderId: 'o1', input: { ...input, adjustmentMinutes: 1, printMinutes: 1, pressMinutes: 1 } });
   assert.throws(() => run(state, { type: 'record.create', orderId: 'o1' }), /完了枚数/);
   state = run(state, { type: 'record.create', id: 'manual', orderId: 'o1', completedQuantity: 1 });
