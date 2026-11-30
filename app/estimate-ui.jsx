@@ -7,6 +7,7 @@ import { isPlateOnly, orderTargetQuantity, orderUnit, progress, totalQuantity } 
 import { formatWorkMinutes, MinuteQuickInput } from './minute-wheel.jsx';
 import { NumericInput } from './numeric-input.jsx';
 import { quotationAmounts } from '../lib/quotation.mjs';
+import { formatProgressStatus, getOrderProgressSteps, getOrderReviewStatus } from '../lib/order-progress-steps.mjs';
 
 const yen = (value) => value == null ? '—' : `¥${Math.round(value).toLocaleString('ja-JP')}`;
 const field = (label, child) => <label className="estimate-field"><span>{label}</span>{child}</label>;
@@ -41,8 +42,6 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
       setEdited(false);
     }
   }, [order.updatedAt]);
-  const [doneValue, setDoneValue] = useState(() => completedForOrder(state, order.id));
-  const [editingProgress, setEditingProgress] = useState(false);
   const sendRef = useRef(onSend);
   const draftRef = useRef(draft);
   const savingSignatureRef = useRef('');
@@ -110,28 +109,22 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
   const done = completedForOrder(state, order.id);
   const info = progress(orderTargetQuantity(order), done, unit);
   const workStatus = workStatusForOrder(state, order.id);
+  const isWorkDone = workStatus === '完了';
+  const reviewStatus = getOrderReviewStatus(state, order);
+  const progressSteps = getOrderProgressSteps(workStatus, reviewStatus);
+  const progressLabel = formatProgressStatus(workStatus);
   const timeFields = plateOnly ? [['plateMinutes', '製版']] : [['plateMinutes', '製版'], ['adjustmentMinutes', 'サイズ調整'], ['printMinutes', 'プリント'], ['pressMinutes', 'ヒートプレス〜検品〜梱包']];
   const validWorkers = draft.workers !== '' && draft.workers != null && Number.isInteger(Number(draft.workers)) && Number(draft.workers) >= 1 && Number(draft.workers) <= 6;
   const recordedWorkers = order.orderInput?.workers ?? saved?.input?.workers;
   const hasRecordedWorkers = validWorkers && recordedWorkers !== '' && recordedWorkers != null && Number.isInteger(Number(recordedWorkers)) && Number(recordedWorkers) >= 1 && Number(recordedWorkers) <= 6;
   const invalidTimes = timeFields.filter(([key]) => draft[key] !== '' && draft[key] != null && (!Number.isFinite(Number(draft[key])) || Number(draft[key]) < 0));
   const recordSaved = Boolean(savedMatchesInput && savedSignature === draftSignature && !edited);
-  const canRecord = Boolean(recordSaved && preview.result && validWorkers && invalidTimes.length === 0);
-  const continueRecord = () => {
+  const canRecord = Boolean(isWorkDone && recordSaved && preview.result && validWorkers && invalidTimes.length === 0);
+  const openRecord = () => {
     if (canRecord) { onModal({ type: 'createRecord', orderId: order.id }); return; }
     setShowRecordErrors(true);
-    const first = !preview.result ? 'record-order' : !validWorkers ? 'record-workers' : invalidTimes[0] ? `record-${invalidTimes[0][0]}` : null;
+    const first = !isWorkDone ? 'record-progress-required' : !preview.result ? 'record-order' : !validWorkers ? 'record-workers' : invalidTimes[0] ? `record-${invalidTimes[0][0]}` : null;
     if (first) document.getElementById(first)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-  const openRecord = () => {
-    if (workStatus === '未着手') { onModal({ type: 'confirmWorkStarted', orderId: order.id, onConfirm: continueRecord }); return; }
-    continueRecord();
-  };
-  const total = orderTargetQuantity(order);
-  const saveProgress = async (event) => {
-    event.preventDefault();
-    const ok = await onSend({ type: 'order.progress', orderId: order.id, completed: doneValue }, { notice: '進捗を更新しました' });
-    if (ok) setEditingProgress(false);
   };
   const recordedSessions = state.sessions.filter((session) => session.orderId === order.id && session.status === 'completed');
   const activeSession = state.sessions.find((session) => session.orderId === order.id && ['running', 'paused'].includes(session.status));
@@ -142,8 +135,20 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     const invalid = showRecordErrors && invalidTimes.some(([bad]) => bad === key);
     return <div className="estimate-phase" id={`record-${key}`} key={key}><div className="estimate-field"><span>{label}</span><MinuteQuickInput label={label} value={draft[key]} mode={timeMode} invalid={invalid} onChange={(value) => { if (value === '' || /^\d+$/.test(value)) update(key, value); }} /></div>{invalid && <p className="error-text" role="alert">{label}の作業時間は0分以上で入力してください。</p>}</div>;
   };
-  return <><div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
-    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" disabled={!activeSession && (savedSignature !== draftSignature || edited || !preview.result)} onClick={() => onModal(activeSession ? { type: 'work', sessionId: activeSession.id } : { type: 'start', orderId: order.id })}>作業タイマーを開く</button><div className="record-action">{!canRecord && <span className="record-warning" aria-hidden="true">⚠️</span>}<button className={`button primary${canRecord ? '' : ' record-inactive'}`} aria-disabled={!canRecord} onClick={openRecord}>制作実績を記録する</button></div></div><div className="estimate-progress-line"><span>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</span><span className={`status ${workStatus === '完了' ? 'done' : workStatus === '着手中' ? 'doing' : workStatus === '中断' ? 'paused' : ''}`}>{workStatus}</span><button type="button" className="estimate-progress-edit" onClick={() => { setDoneValue(done); setEditingProgress(true); }}>Edit</button></div>{editingProgress && <form className="estimate-progress-form" onSubmit={saveProgress}><label htmlFor="estimate-completed">完了{unit}数</label><NumericInput id="estimate-completed" min={0} max={total} required value={doneValue} onChange={(value) => setDoneValue(value)} /><span>/ {total} {unit}</span><button type="submit" className="button">保存</button><button type="button" className="button" onClick={() => setEditingProgress(false)}>キャンセル</button></form>}</div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/estimate-simulation?order=${order.id}`)}>お見積もりを表示</button><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
+  return <><section className="order-stepper" aria-label="作業進捗">
+      <div className="order-stepper-head">進捗 {progressSteps.currentStep} / {progressSteps.totalSteps}・{progressSteps.currentLabel}</div>
+      <ol className="order-stepper-track">
+        {progressSteps.steps.map((step) => (
+          <li key={step.number} className={`order-step ${step.state}`}>
+            <span className="order-step-dot" aria-current={step.state === 'active' ? 'step' : undefined}>{step.number}</span>
+            <span className="order-step-label">{step.label}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+    <div className="breadcrumbs"><button onClick={() => onNavigate('/orders')}>オーダー一覧</button><span>／</span><span>{order.customerName}</span></div>
+    <div className="page-heading"><div><p className="eyebrow">PRINT ESTIMATE</p><div className="estimate-title-row"><h1>{order.customerName}</h1><button className="button" disabled={!activeSession && (savedSignature !== draftSignature || edited || !preview.result)} onClick={() => onModal({ type: 'workProgress', orderId: order.id })}>作業進捗の記録</button><div className="record-action">{!canRecord && <span className="record-warning" aria-hidden="true">⚠️</span>}<button className={`button primary${canRecord ? '' : ' record-inactive'}`} aria-disabled={!canRecord} aria-describedby={!canRecord ? 'record-missing-tooltip' : undefined} onClick={openRecord}>制作実績を記録する</button>{!canRecord && <div id="record-missing-tooltip" className="record-tooltip" role="tooltip"><strong>作業進捗の記録及びオーダー詳細画面から</strong><ul><li>作業スタッフ人数</li><li>作業{unit}数全て</li></ul><p className="record-tooltip-footer">を入力してください</p></div>}</div>{recordedSessions.length > 0 && <button type="button" className="button" onClick={() => onNavigate(`/records?order=${order.id}`)}>制作実績を見る →</button>}</div><div className="estimate-progress-line"><span>{order.content || 'プリントオーダー'} · {order.dueDate || '納期未設定'} · {info.text}</span></div></div><div className="heading-actions"><button className="button" onClick={() => onNavigate(`/estimate-simulation?order=${order.id}`)}>お見積もりを表示</button><button className="button" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文を編集</button></div></div>
+    {showRecordErrors && !isWorkDone && <p className="error-text" id="record-progress-required" role="alert">制作実績を記録するには、「作業進捗の記録」から完了枚数を入力またはタイマーを完了して進捗を「作業完了」にしてください。</p>}
     {saved && savedSignature === draftSignature && !edited && <p className="estimate-saved">見積は自動保存されています · 設定変更前の金額を保持しています</p>}
     {preview.result && savedSignature !== draftSignature && <p className="estimate-saved" role="status">見積を自動保存しています…</p>}
     {issue && <p className="error-text" role="alert">{issue}</p>}
@@ -187,5 +192,5 @@ export function EstimateDetail({ order, state, onNavigate, onSend, onModal, cloc
     </div><aside className="estimate-right"><section className="panel"><p className="eyebrow">MATERIALS</p><h2>入力した材料</h2>{(draft.materials || settings.materials).length ? (draft.materials || settings.materials).map((material, i) => <div className="estimate-material-summary" key={i}><div className="summary-row"><span>{material.name}</span><b>{yen(material.unitYen)}</b></div><small className="cell-sub">{material.formula}{material.memo ? ` · ${material.memo}` : ''}</small></div>) : <p className="muted">材料は登録されていません。</p>}<button className="text-link" onClick={() => onNavigate(`/orders/${order.id}/edit`)}>注文内容と材料を編集 →</button></section>
       <section className="panel"><p className="eyebrow">TIME & STAFF</p><h2>作業時間・人員</h2><p className="muted">タイマー完了時に計測した時間と人数が反映されます。手入力でも変更できます。各工程の作業時間は任意です（未入力は0分として扱われます）。制作実績の記録には作業スタッフ人数が必要です。</p><div className="time-mode-switch" role="group" aria-label="作業時間の表示形式"><span>表示形式</span><button type="button" className={timeMode === 'minutes' ? 'selected' : ''} aria-pressed={timeMode === 'minutes'} onClick={() => setTimeMode('minutes')}>分</button><button type="button" className={timeMode === 'hours' ? 'selected' : ''} aria-pressed={timeMode === 'hours'} onClick={() => setTimeMode('hours')}>時・分</button></div><div id="record-workers">{field('作業スタッフ人数（職員を除く） *', <NumericInput min={1} max={6} required aria-invalid={showRecordErrors && !validWorkers} value={draft.workers ?? ''} onChange={(value) => update('workers', value)} />)}{showRecordErrors && !validWorkers && <p className="error-text" role="alert">作業人数を1〜6人で入力してください。</p>}</div>{timeField('plateMinutes', '製版')}{!plateOnly && phases.map(([, key, label]) => timeField(key, label))}{showRecordErrors && validWorkers && invalidTimes.length === 0 && !recordSaved && <p className="error-text" role="alert">入力内容の自動保存が完了してから記録してください。</p>}</section>
       <section className="panel"><p className="eyebrow">PERFORMANCE</p><h2>制作実績</h2><p className="muted">この注文の作業記録: {recordedSessions.length}件</p><button className="text-link" onClick={() => onNavigate(`/records?order=${order.id}`)}>制作実績を見る →</button></section>
-    </aside></div><div className="estimate-target" aria-label="時給の目標と見積結果"><div className="estimate-target-inner"><div className="estimate-target-metric"><small>目標時給</small><strong>{yen(settings.targetHourlyYen)} / 人時</strong></div>{hasRecordedWorkers && <div className="estimate-target-metric"><small>1人1時間あたりの粗利</small><strong>{result ? yen(result.hourlyProfit) : '—'} / 人時</strong></div>}{hasRecordedWorkers && result && !activeSession && <span className={`estimate-target-status ${result.target.met ? 'met' : 'unmet'}`} role="status">{result.target.met ? '目標時給を達成' : '目標時給に未達'}</span>}</div></div></>;
+    </aside></div><div className="estimate-target" aria-label="時給の目標と進捗"><div className="estimate-target-inner"><div className="estimate-target-metric"><small>目標時給</small><strong>{yen(settings.targetHourlyYen)} / 人時</strong></div>{hasRecordedWorkers && <div className="estimate-target-metric"><small>1人1時間あたりの粗利</small><strong>{result ? yen(result.hourlyProfit) : '—'} / 人時</strong></div>}<div className="estimate-target-progress"><span className={`estimate-footer-progress ${workStatus === '完了' ? 'done' : workStatus === '着手中' ? 'doing' : workStatus === '中断' ? 'paused' : ''}`}>進捗: {progressLabel}</span>{reviewStatus && <button type="button" className={`review-status-link ${reviewStatus === '実績確認済' ? 'reviewed' : 'unreviewed'}`} onClick={() => onNavigate(`/records?order=${order.id}`)}>{reviewStatus} →</button>}</div>{hasRecordedWorkers && result && !activeSession && <span className={`estimate-target-status ${result.target.met ? 'met' : 'unmet'}`} role="status">{result.target.met ? '目標時給を達成' : '目標時給に未達'}</span>}</div></div></>;
 }
