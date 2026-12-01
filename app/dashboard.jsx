@@ -15,6 +15,7 @@ import { formatProgressStatus, getOrderReviewStatus } from '../lib/order-progres
 import TutorialSpotlight from './tutorial-spotlight';
 import StaffPermissionIntro from './staff-permission-intro';
 import { networkError, readApiResponse } from '../lib/client-api-error.mjs';
+import { exportRecordsPdf } from '../lib/records-pdf.mjs';
 import { notifyError, notifySuccess, notifyWarning } from '../lib/toast-store.mjs';
 
 const yen = (value) => {
@@ -437,8 +438,10 @@ function Detail({ order, state, onNavigate, onSend, onModal }) {
 function Records({ state, onSend, onModal }) {
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   const [selected, setSelected] = useState(params.get('order') || '');
+  const [exportingPdf, setExportingPdf] = useState('');
   const orders = state.orders.filter((order) => !order.deletedAt);
-  const sessions = state.sessions.filter((session) => session.status === 'completed' && (!selected || session.orderId === selected)).sort((a, b) => b.completedAt - a.completedAt);
+  const allCompletedSessions = state.sessions.filter((session) => session.status === 'completed');
+  const sessions = allCompletedSessions.filter((session) => !selected || session.orderId === selected).sort((a, b) => b.completedAt - a.completedAt);
   const hasUnreviewed = sessions.some((session) => !session.reviewedAt);
   const sumSheets = sessions.filter((session) => !isPlateOnly(state.orders.find((order) => order.id === session.orderId))).reduce((sum, session) => sum + session.completedQuantity, 0);
   const sumPlates = sessions.filter((session) => isPlateOnly(state.orders.find((order) => order.id === session.orderId))).reduce((sum, session) => sum + session.completedQuantity, 0);
@@ -447,7 +450,23 @@ function Records({ state, onSend, onModal }) {
   const hourlyByOrder = new Map(orders.map((order) => [order.id, getOrderHourlyPerformance(order, state.sessions)]));
   const selectedPerformance = selectedOrder && hourlyByOrder.get(selectedOrder.id);
   const actual = selectedPerformance?.actual;
-  return <><PageHeading eyebrow="WORK LOG" title="制作実績" description="オーダーごとの作業を確認し、必要に応じて記録を修正します。" />
+  const runExportPdf = async (orderId) => {
+    if (exportingPdf) return;
+    const mode = orderId ? 'order' : 'all';
+    setExportingPdf(mode);
+    try {
+      await exportRecordsPdf(state, orderId || '');
+      notifySuccess(orderId ? 'この案件の制作実績 PDF をエクスポートしました' : '全体の制作実績 PDF をエクスポートしました');
+    } catch {
+      notifyError('制作実績 PDF を作成できませんでした。もう一度お試しください。');
+    } finally {
+      setExportingPdf('');
+    }
+  };
+  return <><PageHeading eyebrow="WORK LOG" title="制作実績" description="オーダーごとの作業を確認し、必要に応じて記録を修正します。" action={<div className="heading-actions">
+    <button type="button" className={`button${selectedOrder ? '' : ' primary'}`} disabled={Boolean(exportingPdf) || allCompletedSessions.length === 0} onClick={() => runExportPdf('')}>{exportingPdf === 'all' ? 'PDFを作成中…' : '全体の制作実績をPDF出力'}</button>
+    {selectedOrder && <button type="button" className="button primary" disabled={Boolean(exportingPdf) || sessions.length === 0} onClick={() => runExportPdf(selectedOrder.id)}>{exportingPdf === 'order' ? 'PDFを作成中…' : 'この案件の制作実績をPDF出力'}</button>}
+  </div>} />
     <div className="filters"><select aria-label="オーダーで絞り込み" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">すべてのオーダー</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.customerName} · {order.content}</option>)}</select><span>{sessions.length} 件の記録</span></div>
     {selectedOrder?.estimate && <section className="panel"><p className="eyebrow">HOURLY PERFORMANCE</p><h2>目標時給との比較</h2>{!actual ? <p className="muted">{selectedPerformance.reason}のため時給を算出できません。</p> : <><p className="muted">見積粗利を実績人時で割った参考値です。実際の材料費・請求額の変更は含みません。</p><div className="record-summary"><div><small>作業スタッフ人時</small><b>{actual.staffHours.toFixed(2)} 人時</b></div><div><small>職員補助人時</small><b>{actual.assistanceHours.toFixed(2)} 人時</b></div><div><small>合計人時</small><b>{actual.personHours.toFixed(2)} 人時</b></div><div><small>1人1時間あたり粗利</small><b>{actual.hourlyYen == null ? '—' : yen(actual.hourlyYen)}</b></div><div><small>目標時給</small><b>{yen(selectedOrder.estimate.settings.targetHourlyYen)}</b></div><div><small>判定</small><b>{actual.met == null ? '未算出' : actual.met ? '達成' : '未達'}</b></div></div></>}</section>}
     <div className="record-summary"><div><small>印刷枚数</small><b>{sumSheets} 枚</b></div>{(sumPlates > 0 || (selectedOrder && isPlateOnly(selectedOrder))) && <div><small>完成版数</small><b>{sumPlates} 版</b></div>}<div><small>作業時間</small><b>{(sumMs / 3_600_000).toFixed(1)} h</b></div>{selectedOrder && <div><small>1時間あたり</small><b>{sheetsPerHour(isPlateOnly(selectedOrder) ? sumPlates : sumSheets, sumMs) ?? '—'} {orderUnit(selectedOrder)}</b></div>}</div>
