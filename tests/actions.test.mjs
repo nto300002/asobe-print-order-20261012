@@ -16,12 +16,18 @@ test('新規オーダーの基本情報は全項目必須', () => {
   }
 });
 
-test('見積設定のボディ販売単価は仕入れ価格から算出して保存する', () => {
+test('見積設定のボディ販売単価は入力値を保持し、未指定時のみ仕入れ価格から算出して保存する', () => {
   const state = emptyState();
   const settings = structuredClone(state.estimateSettings);
-  settings.bodies[0].saleYen = 1;
+  const sheet23 = settings.bodies.find((body) => body.id === 'sheet-row-23');
+  assert.equal(sheet23.saleYen, 1253);
+  settings.bodies[0].saleYen = '';
   const saved = run(state, { type: 'estimate.settings.save', settings });
-  assert.equal(saved.estimateSettings.bodies[0].saleYen, 1080);
+  assert.equal(saved.estimateSettings.bodies[0].saleYen, 624);
+  assert.equal(saved.estimateSettings.bodies.find((body) => body.id === 'sheet-row-23').saleYen, 1253);
+  settings.bodies[0].saleYen = -1;
+  assert.throws(() => run(state, { type: 'estimate.settings.save', settings }), /販売単価/);
+  settings.bodies[0].saleYen = 623;
   settings.bodies[0].costYen = '';
   assert.throws(() => run(state, { type: 'estimate.settings.save', settings }), /仕入れ単価/);
 });
@@ -372,14 +378,14 @@ test('見積を保存し、設定変更後も保存時の金額を維持する',
   const settings = { ...state.estimateSettings, bodies: [{ id: 'b1', name: '5001', costYen: 441, saleYen: 880, memo: '' }] };
   state = run(state, { type: 'estimate.settings.save', settings });
   state = run(state, { type: 'estimate.save', orderId: 'o1', input: { bodyId: 'b1', quantity: 2, colors: 1, locations: 1, plates: 1, plateMinutes: 15 } });
-  assert.equal(state.orders[0].estimate.result.sales.total, 9160);
+  assert.equal(state.orders[0].estimate.result.sales.total, 8760);
   assert.equal(state.orders[0].estimate.result.costs.total, 5198);
   assert.equal(state.orders[0].items[0].quantity, 2);
   state = run(state, { type: 'order.update', orderId: 'o1', order: { ...state.orders[0], content: '修正' } });
-  assert.equal(state.orders[0].estimate.result.sales.total, 9160);
+  assert.equal(state.orders[0].estimate.result.sales.total, 8760);
   state = run(state, { type: 'estimate.settings.save', settings: { ...settings, plateSaleYen: 9000 } });
-  assert.equal(state.orders[0].estimate.result.sales.total, 9160);
-  assert.equal(calculateEstimate(state.orders[0].estimate.input, state.orders[0].estimate.settings).sales.total, 9160);
+  assert.equal(state.orders[0].estimate.result.sales.total, 8760);
+  assert.equal(calculateEstimate(state.orders[0].estimate.input, state.orders[0].estimate.settings).sales.total, 8760);
 });
 
 test('見積保存時に旧定型セット項目を取り込まない', () => {
