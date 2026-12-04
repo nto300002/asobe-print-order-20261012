@@ -31,34 +31,48 @@ export async function GET() {
   }
 }
 
+const MAX_STATE_BODY_BYTES = 512 * 1024;
+const ROLE_RANK = { viewer: 1, editor: 2, admin: 3 };
+
 export async function POST(request) {
-  const readAccess = await currentStaff('state', 'GET');
-  if (readAccess.response) return readAccess.response;
+  const access = await currentStaff('state', 'GET');
+  if (access.response) return access.response;
   const invalidRequest = validateWriteRequest(request);
   if (invalidRequest) return invalidRequest;
 
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_STATE_BODY_BYTES) {
+    return json({ error: 'リクエストサイズが大きすぎます' }, 413);
+  }
+
   let payload;
   try {
-    payload = await request.json();
+    const rawText = await request.text();
+    if (new TextEncoder().encode(rawText).byteLength > MAX_STATE_BODY_BYTES) {
+      return json({ error: 'リクエストサイズが大きすぎます' }, 413);
+    }
+    payload = JSON.parse(rawText);
   } catch {
     return json({ error: 'JSONが正しくありません' }, 400);
   }
   let actionType;
+  let requiredRole;
   try {
     actionType = payload?.action?.type;
-    requiredRoleFor('state', 'POST', actionType);
+    requiredRole = requiredRoleFor('state', 'POST', actionType);
   } catch {
     return json({ error: '操作が見つかりません' }, 400);
   }
-  const access = await currentStaff('state', 'POST', actionType);
-  if (access.response) return access.response;
+  if ((ROLE_RANK[access.staff.role] || 0) < (ROLE_RANK[requiredRole] || 99)) {
+    return json({ error: 'この操作は許可されていません' }, 403);
+  }
   try {
     const current = await readState();
     if (payload.revision !== current.revision) return json({ error: '他の画面でデータが更新されました。読み直してください', code: 'CONFLICT', ...current }, 409);
     const next = applyAction(current.state, payload.action);
     await env.DB.prepare('INSERT OR IGNORE INTO app_state (id, revision, data) VALUES (1, 0, ?)')
       .bind(JSON.stringify(emptyState())).run();
-    const target = String(payload.action.orderId || payload.action.sessionId || payload.action.id || 'settings').slice(0, 200);
+    const target = String(payload.action.orderId || payload.action.order?.id || payload.action.sessionId || payload.action.id || 'settings').slice(0, 200);
     const db = env.DB;
     const [result] = await db.batch([
       db.prepare('UPDATE app_state SET revision = ?, data = ? WHERE id = 1 AND revision = ?')

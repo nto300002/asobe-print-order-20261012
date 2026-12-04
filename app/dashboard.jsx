@@ -29,12 +29,33 @@ const prettyTime = (ms) => {
 };
 const asDate = (value) => value ? new Date(value).toLocaleDateString('ja-JP') : '—';
 
+function useLiveClock(enabled) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!enabled) return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [enabled]);
+  return now;
+}
+
+function ActiveWorkBar({ active, orders, onOpenOrder }) {
+  const hasRunning = active.some((session) => session.status === 'running');
+  const clock = useLiveClock(hasRunning);
+  return <div className="active-bar"><strong>進行中の作業</strong>{active.map((session) => {
+    const linked = orders.find((entry) => entry.id === session.orderId);
+    return <button type="button" key={session.id} className="timer-chip" onClick={() => onOpenOrder(session.orderId)}>
+      <span className={session.status === 'running' ? 'live-dot' : 'pause-dot'} />{linked?.customerName || '削除済みオーダー'} <b>{prettyTime(sessionDuration(session, clock))}</b><small>{session.status === 'paused' ? '停止中' : '作業中'}</small>
+    </button>;
+  })}</div>;
+}
+
 export default function Dashboard() {
   const path = usePathname() || '/';
   const router = useRouter();
   const [snapshot, setSnapshot] = useState(null);
   const [modal, setModal] = useState(null);
-  const [clock, setClock] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [staffIntro, setStaffIntro] = useState(false);
@@ -56,10 +77,9 @@ export default function Dashboard() {
   }
   useEffect(() => { reload(); }, []);
   useEffect(() => {
-    const tick = setInterval(() => setClock(Date.now()), 1000);
     const onFocus = () => reload();
     window.addEventListener('focus', onFocus);
-    return () => { clearInterval(tick); window.removeEventListener('focus', onFocus); };
+    return () => { window.removeEventListener('focus', onFocus); };
   }, []);
 
   async function send(action, options = {}) {
@@ -117,12 +137,7 @@ export default function Dashboard() {
         {isAdmin && <button type="button" className="tutorial-start" onClick={() => setStaffIntro(true)}>利用者の登録と権限変更について</button>}
         <button className="button primary new-top" onClick={() => router.push('/orders/new')}>＋ 新規オーダー</button>
       </header>
-      {section !== 'estimate-simulation' && active.length > 0 && <div className="active-bar"><strong>進行中の作業</strong>{active.map((session) => {
-        const linked = state.orders.find((entry) => entry.id === session.orderId);
-        return <button key={session.id} className="timer-chip" onClick={() => router.push(`/orders/${session.orderId}`)}>
-          <span className={session.status === 'running' ? 'live-dot' : 'pause-dot'} />{linked?.customerName || '削除済みオーダー'} <b>{prettyTime(sessionDuration(session, clock))}</b><small>{session.status === 'paused' ? '停止中' : '作業中'}</small>
-        </button>;
-      })}</div>}
+      {section !== 'estimate-simulation' && active.length > 0 && <ActiveWorkBar active={active} orders={state.orders} onOpenOrder={(orderId) => router.push(`/orders/${orderId}`)} />}
       {section !== 'estimate-simulation' && unreviewed.length > 0 && <div className="review-alert" role="alert"><span>未確認の制作実績があります（{unreviewed.length}件）</span><button onClick={() => router.push('/records')}>制作実績を確認 →</button></div>}
       <main className="page">
         {loading ? <div className="loading">読み込み中…</div> : !state ? <div className="empty">データに接続できませんでした。<button className="button" onClick={reload}>再読み込み</button></div> :
@@ -133,7 +148,7 @@ export default function Dashboard() {
             const ok = await send({ type: order ? 'order.update' : 'order.create', orderId: order?.id, order: { ...value, id: newId } }, { notice: 'オーダーを保存しました' });
             if (ok) router.push(`/orders/${newId}`);
           }} /> :
-          section === 'detail' && order ? <EstimateDetail key={order.id} order={order} state={state} onNavigate={router.push} onSend={send} onModal={setModal} clock={clock} /> :
+          section === 'detail' && order ? <EstimateDetail key={order.id} order={order} state={state} onNavigate={router.push} onSend={send} onModal={setModal} /> :
           section === 'estimate-settings' ? <EstimateSettings state={state} onSend={send} /> :
           section === 'estimate-simulation' ? <QuotationSimulation state={state} /> :
           section === 'records' ? <Records state={state} onSend={send} onModal={setModal} /> :
@@ -143,12 +158,12 @@ export default function Dashboard() {
       {staffTutorial && <TutorialSpotlight target="[data-tutorial='staff-link']" instruction="ここを押して職員台帳を開きます。次の画面で、変更したい職員の権限欄を選びます。" onClose={closeStaffTutorial} />}
       {staffIntro && <StaffPermissionIntro onClose={() => setStaffIntro(false)} onNext={() => { setStaffIntro(false); sessionStorage.setItem('staff-permission-tutorial', '1'); setStaffTutorial(true); }} />}
       {modal && state && <Modal onClose={() => setModal(null)}>
-        {modal.type === 'workProgress' && <WorkProgressModal order={state.orders.find((entry) => entry.id === modal.orderId)} state={state} activeCount={active.length} clock={clock} onSend={send} onClose={() => setModal(null)} onEditStaff={() => { setModal(null); router.push(`/orders/${modal.orderId}`); }} />}
+        {modal.type === 'workProgress' && <WorkProgressModal order={state.orders.find((entry) => entry.id === modal.orderId)} state={state} activeCount={active.length} onSend={send} onClose={() => setModal(null)} onEditStaff={() => { setModal(null); router.push(`/orders/${modal.orderId}`); }} />}
         {modal.type === 'start' && <StartWork order={state.orders.find((entry) => entry.id === modal.orderId)} settings={state.estimateSettings} activeCount={active.length} onClose={() => setModal(null)} onEditStaff={() => { setModal(null); router.push(`/orders/${modal.orderId}`); }} onStart={async () => {
           const ok = await send({ type: 'session.start', id: uid(), orderId: modal.orderId });
           if (ok) setModal(null);
         }} />}
-        {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} clock={clock} onSend={send} onClose={() => setModal(null)} />}
+        {modal.type === 'work' && <WorkDetail session={state.sessions.find((entry) => entry.id === modal.sessionId)} order={state.orders.find((entry) => entry.id === state.sessions.find((s) => s.id === modal.sessionId)?.orderId)} onSend={send} onClose={() => setModal(null)} />}
         {modal.type === 'confirmWorkStarted' && <div><p className="eyebrow">制作実績の確認</p><h2>作業に着手しましたか？</h2><p className="muted">このオーダーは「未着手」です。作業に着手している場合は制作実績の記録へ進んでください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>いいえ、戻る</button><button className="button primary" onClick={() => { const confirm = modal.onConfirm; setModal(null); confirm(); }}>はい、記録を続ける</button></div></div>}
         {modal.type === 'createRecord' && <CreateRecord order={state.orders.find((entry) => entry.id === modal.orderId)} onClose={() => setModal(null)} onSave={async (values) => { if (await send({ type: 'record.create', id: uid(), orderId: modal.orderId, ...values }, { notice: '制作実績を記録しました' })) setModal(null); }} />}
         {modal.type === 'overflow' && <div><p className="eyebrow">進捗を確認</p><h2>{isPlateOnly(state.orders.find((entry) => entry.id === modal.orderId)) ? '予定版数' : '総枚数'}を超えています、修正しますか？</h2><p className="muted">この変更は保存されていません。注文の数量を修正してから操作をやり直してください。</p><div className="modal-actions"><button className="button" onClick={() => setModal(null)}>戻る</button><button className="button primary" onClick={() => { setModal(null); router.push(`/orders/${modal.orderId}/edit`); }}>予定数量を修正</button></div></div>}
@@ -483,7 +498,7 @@ function Records({ state, onSend, onModal }) {
 function Modal({ children, onClose }) {
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true"><button className="modal-close" aria-label="閉じる" onClick={onClose}>×</button>{children}</div></div>;
 }
-function WorkProgressModal({ order, state, activeCount, clock, onSend, onClose, onEditStaff }) {
+function WorkProgressModal({ order, state, activeCount, onSend, onClose, onEditStaff }) {
   const total = order ? orderTargetQuantity(order) : 0;
   const done = order ? completedForOrder(state, order.id) : 0;
   const unit = order ? orderUnit(order) : '枚';
@@ -520,7 +535,7 @@ function WorkProgressModal({ order, state, activeCount, clock, onSend, onClose, 
     </section>
     <div className="work-progress-divider" />
     {activeSession ? (
-      <WorkDetail session={activeSession} order={order} clock={clock} onSend={onSend} onClose={onClose} embedded />
+      <WorkDetail session={activeSession} order={order} onSend={onSend} onClose={onClose} embedded />
     ) : (
       <section className="work-phase">
         <strong>作業タイマー</strong>
@@ -541,8 +556,16 @@ function StartWork({ order, settings, activeCount, onClose, onEditStaff, onStart
   const people = Number(workStaffCountForOrder(order, settings));
   return <><p className="eyebrow">START WORK · 製版</p><h2>作業を開始</h2><p className="muted">対象: <strong>{order?.customerName || 'オーダー'}</strong> · {order?.content}</p><div className="summary-row"><span>作業スタッフ人数（職員を除く）</span><b>{people} 人</b></div><button className="text-link" onClick={onEditStaff}>オーダー詳細で人数を変更 →</button><p className="muted">同時作業 {activeCount} / 3 件</p>{activeCount >= 3 && <p className="error-text">同時に開始できる作業は最大3件です。</p>}{people > 6 && <p className="error-text">作業スタッフ人数は最大6人です。</p>}<div className="modal-actions"><button className="button" onClick={onClose}>キャンセル</button><button className="button primary" disabled={activeCount >= 3 || !Number.isInteger(people) || people < 1 || people > 6} onClick={onStart}>開始</button></div></>;
 }
-function WorkDetail({ session, order, clock, onSend, onClose, embedded = false }) {
+function WorkDetail({ session, order, onSend, onClose, embedded = false }) {
   const [assistancePeople, setAssistancePeople] = useState(1);
+  const hasRunning = Boolean(
+    session && (
+      session.status === 'running' ||
+      Object.values(session.phaseTimers || {}).some((timer) => timer?.startedAt != null) ||
+      (session.assistanceSegments || []).some((segment) => segment.endedAt == null)
+    ),
+  );
+  const clock = useLiveClock(hasRunning);
   const [manualMinutes, setManualMinutes] = useState({});
   if (!session) return null;
   const ms = sessionDuration(session, clock);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction, emptyState, filterOrders, completedForOrder, assistanceDuration, unreviewedSessions, workStatusForOrder } from '../lib/actions.mjs';
+import { ActionValidationError } from '../lib/action-errors.mjs';
 import { calculateEstimate } from '../lib/estimate.mjs';
 
 const order = {
@@ -468,4 +469,59 @@ test('DTFオーダーの作成・見積保存・制作実績記録が一連で�
     },
   });
   assert.equal(silkState.orders[0].orderInput.dtfSheets, undefined);
+});
+
+test('order.create / order.update ではクライアント由来の deletedAt 等を無視し、orderInput変更時は旧estimateを破棄する', () => {
+  let state = run(emptyState(), {
+    type: 'order.create',
+    order: {
+      ...order,
+      deletedAt: 999999,
+      createdAt: 123,
+      progressAdjustment: 99,
+      items: [{ id: 'i1', quantity: 2 }],
+      orderInput: { bodyId: 'sheet-row-20', quantity: 2, colors: 1, locations: 1, plates: 1, plateMinutes: 10 },
+    },
+  });
+  assert.equal(state.orders[0].deletedAt, null);
+  assert.equal(state.orders[0].createdAt, 1000);
+  assert.equal(state.orders[0].progressAdjustment, 0);
+
+  state = run(state, {
+    type: 'estimate.save',
+    orderId: 'o1',
+    input: { bodyId: 'sheet-row-20', quantity: 2, colors: 1, locations: 1, plates: 1, plateMinutes: 10 },
+  });
+  assert.ok(state.orders[0].estimate);
+  assert.equal(state.orders[0].estimate.settings.bodies.length, 1);
+  assert.equal(state.orders[0].estimate.settings.bodies[0].id, 'sheet-row-20');
+
+  // editor 相当の order.update に deletedAt を混ぜても論理削除されず、orderInput 変更で旧 estimate は破棄される
+  state = run(state, {
+    type: 'order.update',
+    orderId: 'o1',
+    order: {
+      ...state.orders[0],
+      deletedAt: 555555,
+      items: [{ id: 'i1', quantity: 5 }],
+      orderInput: { bodyId: 'sheet-row-20', quantity: 5, colors: 1, locations: 1, plates: 1, plateMinutes: 10 },
+    },
+  });
+  assert.equal(state.orders[0].deletedAt, null);
+  assert.equal(state.orders[0].estimate, undefined);
+});
+
+test('ドメインバリデーションエラーは ActionValidationError として投げられ、未知の設定キーは保存しない', () => {
+  const state = emptyState();
+  const settings = structuredClone(state.estimateSettings);
+  settings.maliciousKey = 'should-be-stripped';
+  const saved = run(state, { type: 'estimate.settings.save', settings });
+  assert.equal('maliciousKey' in saved.estimateSettings, false);
+
+  const badSettings = structuredClone(state.estimateSettings);
+  badSettings.bodies[0].costYen = -10;
+  assert.throws(
+    () => run(state, { type: 'estimate.settings.save', settings: badSettings }),
+    (error) => error instanceof ActionValidationError,
+  );
 });

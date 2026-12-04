@@ -1,0 +1,57 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "asobe-print-order",
+  "main": "./build/sites-worker.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  // 非秘密設定のみ記載する。GOOGLE_CLIENT_SECRET / PRINT_ORDER_BOOTSTRAP_ADMIN_EMAIL 等の
+  // 秘密値・個人情報は wrangler secret put または Cloudflare Dashboard (Encrypted) で設定し、
+  // この vars ブロックには同名キーを記載しないこと。
+  "vars": {
+    "APP_ENV": "local"
+  },
+  // デフォルトはローカル検証用のプレースホルダ ID。
+  // Public リポジトリに本番 D1 database_id を直接コミットしない場合は、
+  // gitignore 済みの wrangler.production.jsonc / wrangler.staging.jsonc または CI 注入で実 ID を指定する。
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "asobe-print-order-db",
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "asobe-print-order-staging",
+      "vars": {
+        "APP_ENV": "staging"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "asobe-print-order-db-staging",
+          "database_id": "00000000-0000-4000-8000-000000000000",
+          "migrations_dir": "drizzle"
+        }
+      ]
+    },
+    "production": {
+      "name": "asobe-print-order",
+      "vars": {
+        "APP_ENV": "production"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "asobe-print-order-db",
+          "database_id": "00000000-0000-4000-8000-000000000000",
+          "migrations_dir": "drizzle"
+        }
+      ]
+    }
+  }
+}
