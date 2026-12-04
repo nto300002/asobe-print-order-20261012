@@ -525,3 +525,49 @@ test('ドメインバリデーションエラーは ActionValidationError とし
     (error) => error instanceof ActionValidationError,
   );
 });
+
+test('注文内容の「その他」明細（自由入力）が売上・原価に計上され、枚数変更で quantityChanged が記録・確認解除できる', () => {
+  let state = run(emptyState(), {
+    type: 'order.create',
+    order: {
+      ...order,
+      items: [{ id: 'i1', quantity: 35 }],
+      orderInput: {
+        bodyId: 'sheet-row-20',
+        quantity: 35,
+        colors: 1,
+        locations: 1,
+        plates: 1,
+        plateMinutes: 10,
+        otherItems: [{ id: 'oth-1', name: '梱包・OPP袋', quantity: 15, costYen: 0, saleYen: 150, memo: '20枚超過分' }],
+      },
+    },
+  });
+  assert.equal(state.orders[0].quantityChanged, null);
+  state = run(state, {
+    type: 'estimate.save',
+    orderId: 'o1',
+    input: state.orders[0].orderInput,
+  });
+  // その他明細の売上150円のみ加算（枚数15は進捗やプリント枚数35には含めない）
+  assert.equal(state.orders[0].estimate.result.quantity, 35);
+  assert.equal(state.orders[0].estimate.result.sales.otherItem, 150);
+  assert.equal(state.orders[0].estimate.result.costs.otherItem, 0);
+
+  // 注文枚数を 35 -> 40 に変更すると quantityChanged が記録される
+  state = run(state, {
+    type: 'order.update',
+    orderId: 'o1',
+    order: {
+      ...state.orders[0],
+      items: [{ id: 'i1', quantity: 40 }],
+      orderInput: { ...state.orders[0].orderInput, quantity: 40 },
+    },
+  });
+  assert.equal(state.orders[0].quantityChanged.from, 35);
+  assert.equal(state.orders[0].quantityChanged.to, 40);
+
+  // 確認解除アクションでクリアされる
+  state = run(state, { type: 'order.quantityChange.ack', orderId: 'o1' });
+  assert.equal(state.orders[0].quantityChanged, null);
+});

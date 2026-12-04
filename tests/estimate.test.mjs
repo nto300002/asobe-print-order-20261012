@@ -14,13 +14,13 @@ test('ボディ販売単価の自動計算は仕入れ単価の2倍を返し、�
 const settings = () => ({ ...defaultEstimateSettings(), bodies: [{ id: 'b1', name: '5001 白 S〜XL', costYen: 441, saleYen: 880, memo: '' }] });
 const input = (quantity = 2) => ({ bodyId: 'b1', quantity, colors: 1, locations: 1, plates: 1, plateMinutes: 15 });
 
-test('指定シートの48種類と重複しない初期2種類（計50種類）をよく使うボディに登録し、シート売値とメモを反映する', () => {
+test('指定シートの48種類と持ち込み1種類（計49種類）をよく使うボディに登録し、シート売値とメモを反映する', () => {
   const defaults = defaultEstimateSettings();
   assert.equal(catalogBodies().length, 48);
-  assert.equal(defaults.bodies.length, 50);
-  assert.equal(new Set(defaults.bodies.map(({ id }) => id)).size, 50);
-  assert.deepEqual(defaults.bodies.slice(-2).map(({ name, costYen, saleYen, memo }) => ({ name, costYen, saleYen, memo })), [
-    { name: 'ヘビーウェイト', costYen: 800, saleYen: 1100, memo: '仕入れ値は仮' },
+  assert.equal(defaults.bodies.length, 49);
+  assert.equal(new Set(defaults.bodies.map(({ id }) => id)).size, 49);
+  assert.equal(defaults.bodies.find(({ id }) => id === 'heavyweight'), undefined);
+  assert.deepEqual(defaults.bodies.slice(-1).map(({ name, costYen, saleYen, memo }) => ({ name, costYen, saleYen, memo })), [
     { name: '持ち込み（ボディなし）', costYen: 0, saleYen: 0, memo: '' },
   ]);
   assert.deepEqual(defaults.bodies.find(({ id }) => id === 'sheet-row-18'), { id: 'sheet-row-18', name: '5900-01 / ホワイト・カラー / S〜XL', costYen: 312, saleYen: 623, memo: '参考上代×0.7' });
@@ -31,7 +31,7 @@ test('指定シートの48種類と重複しない初期2種類（計50種類）
   assert.equal(calculateEstimate({ ...input(), bodyId: '5001-white-s-xl' }, defaults).sales.body, 1764);
 });
 
-test('登録済み設定へのシート追加・v1→v3移行は重複6件を削除し、削除済みシート候補を復活させずカスタム編集を保護する', () => {
+test('登録済み設定へのシート追加・v1→v4移行は重複6件とヘビーウェイトを削除し、削除済みシート候補を復活させずカスタム編集を保護する', () => {
   const previous = {
     ...defaultEstimateSettings(),
     bodyCatalogVersion: undefined,
@@ -42,9 +42,10 @@ test('登録済み設定へのシート追加・v1→v3移行は重複6件を削
     ],
   };
   const imported = includeCatalogBodies(previous);
-  assert.equal(imported.bodyCatalogVersion, 3);
-  assert.equal(imported.bodies.length, 50);
+  assert.equal(imported.bodyCatalogVersion, 4);
+  assert.equal(imported.bodies.length, 49);
   assert.equal(imported.bodies.find(({ id }) => id === '5001-white-s-xl'), undefined);
+  assert.equal(imported.bodies.find(({ id }) => id === 'heavyweight'), undefined);
   assert.equal(includeCatalogBodies(imported), imported);
   const removed = { ...imported, bodies: imported.bodies.filter(({ id }) => id !== 'sheet-row-18') };
   assert.equal(includeCatalogBodies(removed), removed);
@@ -61,12 +62,12 @@ test('登録済み設定へのシート追加・v1→v3移行は重複6件を削
     ],
   };
   const migrated = includeCatalogBodies(v1Settings);
-  assert.equal(migrated.bodyCatalogVersion, 3);
-  assert.equal(migrated.bodies.length, 3);
+  assert.equal(migrated.bodyCatalogVersion, 4);
+  assert.equal(migrated.bodies.length, 2);
   assert.equal(migrated.bodies.find(({ id }) => id === '5001-white-s-xl'), undefined);
   assert.equal(migrated.bodies.find(({ id }) => id === 'dry-tshirt'), undefined);
+  assert.equal(migrated.bodies.find(({ id }) => id === 'heavyweight'), undefined);
   assert.equal(migrated.bodies.find(({ id }) => id === 'sheet-row-18'), undefined);
-  assert.deepEqual(migrated.bodies.find(({ id }) => id === 'heavyweight'), { id: 'heavyweight', name: 'ヘビーウェイト', costYen: 800, saleYen: 1100, memo: '仕入れ値は仮' });
   assert.deepEqual(migrated.bodies.find(({ id }) => id === 'sheet-row-19'), { id: 'sheet-row-19', name: '5900-01 / ホワイト・カラー / XXL〜4XL', costYen: 350, saleYen: 700, memo: '参考上代×0.7' });
   assert.deepEqual(migrated.bodies.find(({ id }) => id === 'sheet-row-20'), { id: 'sheet-row-20', name: '5001-01 / ホワイト / S〜XL', costYen: 500, saleYen: 1225, memo: '独自メモ' });
 });

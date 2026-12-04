@@ -35,6 +35,12 @@ export async function GET(request: Request) {
   const loggedOut = url.searchParams.has("logged_out");
   const errorMessage = errorMessageFor(url.searchParams.get("error"));
   const oauthReady = Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim());
+  const localDevAllowed = Boolean(
+    import.meta.env.DEV &&
+    env.APP_ENV === "local" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1"),
+  );
+  const localSignInHref = escapeHtml(`/auth/local?return_to=${encodeURIComponent(returnTo)}`);
 
   const heading = expired ? "利用を再開" : loggedOut ? "ログアウトしました" : "Google アカウントでログイン";
   const explanation = errorMessage
@@ -49,9 +55,13 @@ export async function GET(request: Request) {
   const noticeHtml = errorMessage
     ? `<p class="notice error" role="alert">${escapeHtml(errorMessage)}</p>`
     : `<p>${escapeHtml(explanation)}</p>`;
-  const actionHtml = oauthReady
+  const googleActionHtml = oauthReady
     ? `<a class="login-btn" href="${signInHref}">Google アカウントでログイン</a>`
     : `<p class="notice warn">Google 認証環境変数（GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET）が未設定のためログインできません。</p>`;
+  const localActionHtml = localDevAllowed
+    ? `<p style="margin-top:14px"><a class="login-btn" href="${localSignInHref}">ローカル開発用ログイン（管理者）</a></p>`
+    : "";
+  const actionHtml = `${googleActionHtml}${localActionHtml}`;
 
   const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${siteTitle}｜${escapeHtml(heading)}</title><style>
     body{--accent:#171717;font-family:system-ui,sans-serif;background:#f6f4ef;color:#273024;min-height:100vh;display:grid;place-items:center;margin:0;padding:20px;box-sizing:border-box}
