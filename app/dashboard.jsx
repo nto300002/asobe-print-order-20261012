@@ -226,6 +226,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     saleYen: body.costYen !== '' && Number.isInteger(Number(body.costYen)) && Number(body.costYen) >= 0
       ? calculatedBodySaleYen(body.costYen) : '',
   });
+  const withPreservedSale = (body) => (body.saleYen === '' || body.saleYen == null ? withCalculatedSale(body) : body);
   const [materialsTouched, setMaterialsTouched] = useState(() => Boolean(order));
   const [form, setForm] = useState(() => {
     const savedInput = order?.orderInput || order?.estimate?.input;
@@ -234,7 +235,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
     const body = (savedInput?.body?.id === bodyId ? savedInput.body : null) || savedSettings.bodies.find((entry) => entry.id === bodyId) || { id: 'custom-body', name: '', costYen: 0, saleYen: 0, memo: '' };
     const quantity = savedInput?.quantity ?? (order ? totalQuantity(order.items) : 1);
     const legacyMultiple = Boolean(order && !savedInput && order.items.length > 1);
-    const bodyLines = savedInput?.bodyLines || [{ id: order?.items?.[0]?.id || uid(), bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity }];
+    const bodyLines = savedInput?.bodyLines || [{ id: order?.items?.[0]?.id || uid(), bodyId: body.id, body: withPreservedSale(structuredClone(body)), quantity }];
     const initialPrintMethod = order?.printMethod || savedInput?.printMethod || '';
     return {
       ...(order ? structuredClone(order) : { customerName: '', content: '', printMethod: '', dueDate: '', handoffDate: '', costLines: [] }),
@@ -243,7 +244,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
         ...savedInput,
         kind: savedInput?.kind || 'print',
         printMethod: initialPrintMethod,
-        bodyId: body.id, body: withCalculatedSale(structuredClone(body)), quantity,
+        bodyId: body.id, body: withPreservedSale(structuredClone(body)), quantity,
         ...(!legacyMultiple ? { bodyLines: structuredClone(bodyLines) } : {}),
         dtfSheets: structuredClone(savedInput?.dtfSheets || []).map((sheet) => ({
           id: sheet.id || uid(),
@@ -273,7 +274,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
       items: lines.map((line) => ({ ...current.items.find((item) => item.id === line.id), id: line.id, quantity: line.quantity, modelNumber: line.body?.name || settings.bodies.find((body) => body.id === line.bodyId)?.name || '', saleUnitYen: null, costUnitYen: 0, saleYen: 0 })) };
   });
   const updateBodyLine = (index, patch) => setBodyLines((lines) => lines.map((line, i) => i === index ? { ...line, ...patch } : line));
-  const addBodyLine = () => setBodyLines((lines) => [...lines, { id: uid(), bodyId: settings.bodies[0]?.id || 'custom-body', body: settings.bodies[0] ? withCalculatedSale(structuredClone(settings.bodies[0])) : { id: 'custom-body', name: '', costYen: 0, saleYen: 0 }, quantity: 1 }]);
+  const addBodyLine = () => setBodyLines((lines) => [...lines, { id: uid(), bodyId: settings.bodies[0]?.id || 'custom-body', body: settings.bodies[0] ? withPreservedSale(structuredClone(settings.bodies[0])) : { id: 'custom-body', name: '', costYen: 0, saleYen: 0 }, quantity: 1 }]);
   const removeBodyLine = (index) => setBodyLines((lines) => lines.filter((_, i) => i !== index));
   const chooseKind = (kind) => setForm((current) => {
     const plateOnly = kind === 'plate-only';
@@ -332,7 +333,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   };
   const chooseBody = (index, id) => {
     const body = settings.bodies.find((item) => item.id === id) || { id: 'custom-body', name: '', costYen: 0, saleYen: 0, memo: '' };
-    updateBodyLine(index, { bodyId: body.id, body: withCalculatedSale(structuredClone(body)) });
+    updateBodyLine(index, { bodyId: body.id, body: withPreservedSale(structuredClone(body)) });
   };
   const chooseMaterial = (index, id) => {
     const material = settings.materials.find((item) => item.id === id);
@@ -357,7 +358,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
         const body = line.body || settings.bodies.find((entry) => entry.id === line.bodyId) || { id: customId, name: '', costYen: 0, saleYen: 0, memo: '' };
         const preset = settings.bodies.some((entry) => entry.id === line.bodyId) ? line.bodyId : '';
         return <div className="item-card" key={line.id}><div className="item-title"><strong>素材 {index + 1}</strong>{form.orderInput.bodyLines.length > 1 && <button type="button" onClick={() => removeBodyLine(index)}>削除</button>}</div><div className="form-grid">
-          <Field label="ボディの候補"><CatalogPicker items={settings.bodies} value={preset} onChoose={(id) => chooseBody(index, id)} label={`素材 ${index + 1} のボディ候補`} storageKey="recent-bodies" /></Field>
+          <Field label="ボディの候補"><CatalogPicker items={settings.bodies} value={preset} onChoose={(id) => chooseBody(index, id)} label={`素材 ${index + 1} のボディ候補`} storageKey="recent-bodies" filterMode="body" /></Field>
           <Field label="ボディ名 *"><input required value={body.name} onChange={(e) => updateBodyLine(index, { bodyId: customId, body: { ...body, id: customId, name: e.target.value } })} /></Field>
           <Field label="枚数 *"><NumericInput min={1} required value={line.quantity} onChange={(value) => updateBodyLine(index, { quantity: value })} /></Field>
           <Field label="仕入れ単価（円）"><NumericInput min={0} required value={body.costYen} onChange={(value) => updateBodyLine(index, { bodyId: customId, body: withCalculatedSale({ ...body, id: customId, costYen: value }) })} /></Field>

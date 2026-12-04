@@ -46,7 +46,7 @@ function CatalogSection({ group, title, items, row, remove, change, changeBodyCo
   };
   return <section className="panel catalog-section">
     <div className="section-head"><h2>{title} <small>{items.length}件</small></h2><button type="button" className="button" onClick={add}>＋ {material ? '材料' : 'ボディ'}を追加</button></div>
-    {!material && <p className="muted">販売単価は仕入れ単価 × 3.5 × 0.7 から自動計算します。各段階で円未満を切り捨てます。</p>}
+    {!material && <p className="muted">定番ボディはスプレッドシートの売値（参考上代×0.7）を使用し、仕入れ単価を変更した場合は仕入れ単価 × 2 で自動計算します。</p>}
     {material && <p className="muted">計算式に使える値: 単価、枚数、刷り直し枚数、色数、箇所数、版数。四則演算と括弧を入力できます。</p>}
     <div className="catalog-filters"><input aria-label={`${title}を検索`} placeholder="名前・品番・メモで検索" value={query} onChange={(event) => setQuery(event.target.value)} /><select aria-label={`${title}の分類`} value={category} onChange={(event) => setCategory(event.target.value)}><option value="all">すべての分類</option>{catalogCategories(items).map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select><select aria-label={`${title}の表示状態`} value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">使用中</option><option value="inactive">非表示</option><option value="all">すべて</option></select><span>{visible.length}件を表示</span></div>
     <div className="catalog-list">{visible.map((item) => {
@@ -75,7 +75,13 @@ function CatalogSection({ group, title, items, row, remove, change, changeBodyCo
 export function EstimateSettings({ state, onSend }) {
   const [draft, setDraft] = useState(() => {
     const settings = structuredClone(state.estimateSettings || defaultEstimateSettings());
-    return { ...settings, bodies: settings.bodies.map((body) => ({ ...body, saleYen: bodySale(body.costYen) })) };
+    return {
+      ...settings,
+      bodies: settings.bodies.map((body) => ({
+        ...body,
+        saleYen: body.saleYen === '' || body.saleYen == null ? bodySale(body.costYen) : body.saleYen,
+      })),
+    };
   });
   const [error, setError] = useState('');
   const [drag, setDrag] = useState(null);
