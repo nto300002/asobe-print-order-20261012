@@ -7,8 +7,10 @@
   "observability": {
     "enabled": true
   },
-  // 非秘密設定のみ記載する。GOOGLE_CLIENT_SECRET / PRINT_ORDER_BOOTSTRAP_ADMIN_EMAIL 等の
-  // 秘密値・個人情報は wrangler secret put または Cloudflare Dashboard (Encrypted) で設定し、
+  // Cloudflare Dashboard 上で設定した環境変数を wrangler deploy で上書き消去しないよう保護する。
+  "keep_vars": true,
+  // 非秘密設定のみ記載する。GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / PRINT_ORDER_BOOTSTRAP_ADMIN_EMAIL 等の
+  // 認証・秘密値・個人情報は wrangler secret put または Cloudflare Dashboard (Secret) で設定し、
   // この vars ブロックには同名キーを記載しないこと。
   "vars": {
     "APP_ENV": "local"
@@ -41,8 +43,10 @@
     },
     "production": {
       "name": "asobe-print-order",
+      "keep_vars": true,
       "vars": {
-        "APP_ENV": "production"
+        "APP_ENV": "production",
+        "APP_ORIGIN": "https://asobe-print-order.asobe.workers.dev"
       },
       "d1_databases": [
         {
