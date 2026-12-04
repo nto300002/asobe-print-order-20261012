@@ -24,7 +24,7 @@ const normalizeTimeFields = (input) => {
   return next;
 };
 
-export function EstimateDetail({ order, state, onNavigate, onSend, onModal, clock }) {
+export function EstimateDetail({ order, state, onNavigate, onSend, onModal }) {
   const settings = useMemo(() => state.estimateSettings || defaultEstimateSettings(), [state.estimateSettings]);
   const saved = order.estimate;
   const plateOnly = isPlateOnly(order);

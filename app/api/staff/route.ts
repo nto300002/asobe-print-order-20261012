@@ -17,20 +17,21 @@ async function PUTHandler(request: Request) {
   if (access.response) return access.response;
   const invalidRequest = validateWriteRequest(request);
   if (invalidRequest) return invalidRequest;
+  const jsonNoStore = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   let body: Record<string, unknown>;
   try {
     const parsed: unknown = await request.json();
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
     body = parsed as Record<string, unknown>;
-  } catch { return Response.json({ error: '入力形式が正しくありません' }, { status: 400 }); }
+  } catch { return jsonNoStore({ error: '入力形式が正しくありません' }, 400); }
   const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
   const role = body.role;
   const active = body.active;
   if (!userId || userId.length > 200 || !['viewer', 'editor', 'admin'].includes(String(role)) || typeof active !== 'boolean') {
-    return Response.json({ error: '職員ID、ロール、利用状態を確認してください' }, { status: 400 });
+    return jsonNoStore({ error: '職員ID、ロール、利用状態を確認してください' }, 400);
   }
   if (userId === access.staff!.userId && (role !== 'admin' || !active)) {
-    return Response.json({ error: '自分の管理権限は停止できません' }, { status: 400 });
+    return jsonNoStore({ error: '自分の管理権限は停止できません' }, 400);
   }
   const email = typeof body.email === 'string' ? body.email.trim().slice(0, 254) : '';
   const displayName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 100) : '';
@@ -47,7 +48,7 @@ async function PUTHandler(request: Request) {
     statements.push(db.prepare('DELETE FROM app_sessions WHERE user_id = ?').bind(userId));
   }
   await db.batch(statements);
-  return Response.json({ ok: true });
+  return jsonNoStore({ ok: true });
 }
 
 export const GET = (...args: Parameters<typeof GETHandler>) => staffAccessResponse(() => GETHandler(...args));

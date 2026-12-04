@@ -15,7 +15,7 @@ import {
 
 export { IDLE_LIMIT_MS };
 export const SESSION_COOKIE = "asobe_print_order_session";
-const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
+const COOKIE_MAX_AGE = 24 * 60 * 60;
 
 export type ActiveSession = {
   userId: string;

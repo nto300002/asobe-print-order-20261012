@@ -9,6 +9,7 @@ import {
   verifyGoogleIdTokenWithAutoRefresh,
 } from '../lib/google-oidc-core.mjs';
 import {
+  ABSOLUTE_LIMIT_MS,
   consumeOAuthState,
   createOAuthState,
   endSession,
@@ -75,13 +76,24 @@ function createFakeD1() {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith('UPDATE app_sessions SET last_activity_ms = ?')) {
-          const [now, token_hash, threshold] = params;
+          const [now, token_hash, idleThreshold, absoluteThreshold] = params;
           const row = sessions.get(token_hash);
-          if (row && row.last_activity_ms > threshold) {
+          if (row && row.last_activity_ms > idleThreshold && (absoluteThreshold == null || row.created_at_ms > absoluteThreshold)) {
             row.last_activity_ms = now;
             return { meta: { changes: 1 } };
           }
           return { meta: { changes: 0 } };
+        }
+        if (sql.startsWith('DELETE FROM app_sessions WHERE last_activity_ms <= ?')) {
+          const [idleThreshold, absoluteThreshold] = params;
+          let count = 0;
+          for (const [k, v] of sessions.entries()) {
+            if (v.last_activity_ms <= idleThreshold || v.created_at_ms <= absoluteThreshold) {
+              sessions.delete(k);
+              count++;
+            }
+          }
+          return { meta: { changes: count } };
         }
         if (sql.startsWith('DELETE FROM app_sessions WHERE token_hash = ?')) {
           const deleted = sessions.delete(params[0]) ? 1 : 0;
@@ -308,4 +320,13 @@ test('server session lifecycle supports idle timeout, revocation on staff disabl
   db.identities.set('google-sub-123', { user_id: 'legacy-sites-user-1' });
   assert.equal(await resolveMappedUserId(db, 'google-sub-123'), 'legacy-sites-user-1');
   assert.equal(await resolveMappedUserId(db, 'new-google-sub-456'), 'new-google-sub-456');
+
+  // Absolute timeout (24h) expires even if touched, and startSession purges expired rows
+  const token3 = await startSession(db, { userId: 'u-3', email: 'u3@example.test', displayName: 'User 3' }, now);
+  assert.equal(await touchSession(db, token3, now + ABSOLUTE_LIMIT_MS - 1000), false); // idle already expired
+  const token4 = await startSession(db, { userId: 'u-4', email: 'u4@example.test', displayName: 'User 4' }, now + IDLE_LIMIT_MS + 1000);
+  // token3 was purged by startSession GC
+  assert.equal(await getActiveSession(db, token3, now + IDLE_LIMIT_MS + 1000), null);
+  assert.ok(await getActiveSession(db, token4, now + IDLE_LIMIT_MS + 2000));
+  assert.equal(await getActiveSession(db, token4, now + IDLE_LIMIT_MS + 1000 + ABSOLUTE_LIMIT_MS + 1), null);
 });
