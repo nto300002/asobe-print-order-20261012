@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { financialRows, isDueSoon, isPlateOnly, orderTargetQuantity, orderUnit, perSheetCostYen, profitYen, progress, requiredUnitPriceYen, sheetsPerHour, totalQuantity } from '../lib/domain.mjs';
 import { assistanceDuration, completedForOrder, filterOrders, sessionDuration, unreviewedSessions, workStaffCountForOrder, workStatusForOrder } from '../lib/actions.mjs';
@@ -268,6 +268,14 @@ function OrderForm({ order, settings, onCancel, onSave }) {
           saleYen: sheet.saleYen !== undefined ? sheet.saleYen : (sheet.unitYen ?? ''),
           quantity: sheet.quantity ?? 1,
         })),
+        otherItems: structuredClone(savedInput?.otherItems || []).map((item) => ({
+          id: item.id || uid(),
+          name: item.name || '',
+          quantity: item.quantity ?? 1,
+          costYen: item.costYen ?? 0,
+          saleYen: item.saleYen ?? 0,
+          memo: item.memo || '',
+        })),
         colors: savedInput?.colors ?? 1, locations: savedInput?.locations ?? 1,
         plates: isDtfPrintMethod(initialPrintMethod) ? 0 : (savedInput?.plates ?? 1),
         printTierFrom: savedInput?.printTierFrom ?? '',
@@ -278,6 +286,24 @@ function OrderForm({ order, settings, onCancel, onSave }) {
       },
     };
   });
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addMenuRef = useRef(null);
+  const initialBodyQtyRef = useRef(Number(form.orderInput.quantity || 0));
+  const initialOtherQtysRef = useRef(new Map((form.orderInput.otherItems || []).map((item) => [item.id, Number(item.quantity ?? 1)])));
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onPointerDown = (event) => { if (!addMenuRef.current?.contains(event.target)) setAddMenuOpen(false); };
+    const onKeyDown = (event) => { if (event.key === 'Escape') setAddMenuOpen(false); };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [addMenuOpen]);
+  const addOtherItem = () => setInput('otherItems', [...(form.orderInput.otherItems || []), { id: uid(), name: '', quantity: 1, costYen: 0, saleYen: 0, memo: '' }]);
+  const updateOtherItem = (index, patch) => setInput('otherItems', (form.orderInput.otherItems || []).map((item, i) => i === index ? { ...item, ...patch } : item));
+  const removeOtherItem = (index) => setInput('otherItems', (form.orderInput.otherItems || []).filter((_, i) => i !== index));
   const legacyMultiple = Boolean(order && !order.orderInput && order.items.length > 1);
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const setInput = (key, value) => setForm((current) => ({ ...current, orderInput: { ...current.orderInput, [key]: value } }));
@@ -367,7 +393,7 @@ function OrderForm({ order, settings, onCancel, onSave }) {
   return <><PageHeading eyebrow={order ? 'EDIT ORDER' : 'NEW ORDER'} title={order ? 'オーダーを編集' : '新規オーダー'} description="注文内容と材料を登録します。" />
     <form onSubmit={save}><section className="panel form-panel"><h2>基本情報</h2><div className="form-grid"><Field label="注文種別 *"><select value={form.orderInput.kind} disabled={legacyMultiple} onChange={(e) => chooseKind(e.target.value)}><option value="print">印刷込み</option><option value="plate-only">製版のみ</option></select></Field><Field label="顧客名 *"><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label={`内容${order ? '' : ' *'}`}><input required={!order} value={form.content} onChange={(e) => setField('content', e.target.value)} placeholder="例: Tシャツ" /></Field><Field label={`プリント方法${!plateOnly && !order ? ' *' : ''}`}><select required={!plateOnly && !order} disabled={plateOnly} value={form.printMethod} onChange={(e) => choosePrintMethod(e.target.value)}><option value="">選択してください</option><option value="シルクスクリーン">シルクスクリーン</option><option value="DTF">DTF</option>{legacyPrintMethod && <option value={legacyPrintMethod}>{legacyPrintMethod}（既存値）</option>}</select></Field><Field label={`納期${order ? '' : ' *'}`}><input type="date" required={!order} value={form.dueDate} onChange={(e) => setField('dueDate', e.target.value)} /></Field><Field label={`引き渡し日${order ? '' : ' *'}`}><input type="date" required={!order} value={form.handoffDate} onChange={(e) => setField('handoffDate', e.target.value)} /></Field></div></section>
     {!showOrderSections ? <section className="panel form-panel"><p className="muted">プリント方法を選択すると注文内容・材料の入力欄が表示されます。</p></section> : <>
-    <section className="panel form-panel"><div className="section-head"><h2>注文内容</h2>{!plateOnly && !legacyMultiple && <button type="button" className="button" onClick={addBodyLine}>＋ 注文内容を追加</button>}</div><p className="muted">{plateOnly ? '版数と材料を入力してください。ボディ・印刷の費用は計上しません。' : isDtf ? '素材ごとにボディと枚数を入力し、必要に応じてDTFシートの仕入れ単価（原価）・販売単価（売上）・枚数を追加してください。' : '素材ごとにボディと枚数を入力します。販売単価は仕入れ単価から自動計算します。'}</p>
+    <section className="panel form-panel"><div className="section-head"><h2>注文内容</h2>{!legacyMultiple && <div className="add-item-menu-wrap" ref={addMenuRef}><button type="button" className="button" aria-expanded={addMenuOpen} aria-haspopup="menu" onClick={() => setAddMenuOpen((open) => !open)}>＋ 注文内容を追加</button>{addMenuOpen && <div className="add-item-popover" role="menu">{!plateOnly && <button type="button" role="menuitem" onClick={() => { addBodyLine(); setAddMenuOpen(false); }}>素材</button>}<button type="button" role="menuitem" onClick={() => { addOtherItem(); setAddMenuOpen(false); }}>その他</button></div>}</div>}</div><p className="muted">{plateOnly ? '版数と材料を入力してください。ボディ・印刷の費用は計上しません。' : isDtf ? '素材ごとにボディと枚数を入力し、必要に応じてDTFシートの仕入れ単価（原価）・販売単価（売上）・枚数を追加してください。' : '素材ごとにボディと枚数を入力します。販売単価は仕入れ単価から自動計算します。'}</p>
       {!plateOnly && !legacyMultiple && <div className="order-materials">{form.orderInput.bodyLines.map((line, index) => {
         const customId = `custom-body-${line.id}`;
         const body = line.body || settings.bodies.find((entry) => entry.id === line.bodyId) || { id: customId, name: '', costYen: 0, saleYen: 0, memo: '' };
@@ -381,6 +407,24 @@ function OrderForm({ order, settings, onCancel, onSave }) {
           <Field label="ボディのメモ"><input value={body.memo || ''} onChange={(e) => updateBodyLine(index, { bodyId: customId, body: { ...body, id: customId, memo: e.target.value } })} /></Field>
         </div></div>;
       })}</div>}
+      {(form.orderInput.otherItems || []).length > 0 && <div className="order-materials">
+        {Boolean(order) && !plateOnly && Number(form.orderInput.quantity || 0) !== initialBodyQtyRef.current && <p className="qty-change-alert" role="alert">⚠ 注文枚数が変更されました（{initialBodyQtyRef.current}枚 → {Number(form.orderInput.quantity || 0)}枚）。「その他」の枚数・原価・売上もあわせて確認してください。</p>}
+        {(form.orderInput.otherItems || []).map((item, index) => {
+          const initialQty = initialOtherQtysRef.current.get(item.id);
+          const qtyChanged = initialQty !== undefined && Number(item.quantity) !== initialQty;
+          return <div className={`item-card${qtyChanged ? ' item-card-warning' : ''}`} key={item.id || index}>
+            <div className="item-title"><strong>その他 {index + 1}</strong><button type="button" onClick={() => removeOtherItem(index)}>削除</button></div>
+            {qtyChanged && <p className="qty-change-alert" role="alert">⚠ 枚数が変更されました（{initialQty} → {item.quantity}）。原価・売上の金額に修正が必要か確認してください。</p>}
+            <div className="form-grid">
+              <Field label="名前 *"><input required placeholder="例: 梱包・OPP袋" value={item.name || ''} onChange={(e) => updateOtherItem(index, { name: e.target.value })} /></Field>
+              <Field label="枚数 *"><NumericInput min={1} required value={item.quantity} onChange={(value) => updateOtherItem(index, { quantity: value })} /></Field>
+              <Field label="原価"><NumericInput min={0} value={item.costYen} onChange={(value) => updateOtherItem(index, { costYen: value })} /></Field>
+              <Field label="売上"><NumericInput min={0} value={item.saleYen} onChange={(value) => updateOtherItem(index, { saleYen: value })} /></Field>
+              <Field label="メモ"><input placeholder="任意（例: 20枚超過分）" value={item.memo || ''} onChange={(e) => updateOtherItem(index, { memo: e.target.value })} /></Field>
+            </div>
+          </div>;
+        })}
+      </div>}
       {isDtf && <div className="order-materials"><div className="section-head"><h3>DTFシート</h3><button type="button" className="button" onClick={addDtfSheet}>＋ DTFシートを追加</button></div>{(form.orderInput.dtfSheets || []).length ? (form.orderInput.dtfSheets || []).map((sheet, index) => (
         <div className="item-card" key={sheet.id || index}><div className="item-title"><strong>DTFシート {index + 1}</strong><button type="button" onClick={() => removeDtfSheet(index)}>削除</button></div><div className="form-grid">
           <Field label="シート名・メモ（任意）"><input placeholder="例: A3シート" value={sheet.name || ''} onChange={(e) => setDtfSheet(index, { name: e.target.value })} /></Field>
@@ -491,7 +535,7 @@ function Records({ state, onSend, onModal }) {
       const ms = sessionDuration(session);
       const performance = hourlyByOrder.get(session.orderId);
       const met = performance?.actual?.met;
-      return <tr key={session.id}><td><span className={`record-target ${met == null ? 'unknown' : met ? 'met' : 'unmet'}`} title={performance?.reason || '注文全体の見積粗利と実績人時による判定'}>{met == null ? '未算出' : met ? '達成' : '未達'}</span></td><td><strong>{performance?.actual?.hourlyYen == null ? '—' : yen(performance.actual.hourlyYen)}</strong></td><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}</td><td>{session.completedQuantity} {orderUnit(order)}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'} {orderUnit(order)}</strong></td><td><select aria-label={`${order?.customerName || '削除済みオーダー'}の確認状態`} className={`review-select ${session.reviewedAt ? 'reviewed' : 'unreviewed'}`} value={session.reviewedAt ? 'reviewed' : 'unreviewed'} onChange={(e) => { const reviewed = e.target.value === 'reviewed'; onSend({ type: 'session.review', sessionId: session.id, reviewed }, { notice: reviewed ? '制作実績を確認済みにしました' : '制作実績を未確認に戻しました' }); }}><option value="unreviewed">未確認</option><option value="reviewed">確認済</option></select></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
+      return <tr key={session.id}><td><span className={`record-target ${met == null ? 'unknown' : met ? 'met' : 'unmet'}`} title={performance?.reason || '注文全体の見積粗利と実績人時による判定'}>{met == null ? '未算出' : met ? '達成' : '未達'}</span></td><td><strong>{performance?.actual?.hourlyYen == null ? '—' : yen(performance.actual.hourlyYen)}</strong></td><td>{asDate(session.completedAt)}</td><td>{order?.customerName || '削除済みオーダー'}{order?.quantityChanged && <span className="qty-changed-badge" title={`枚数変更あり（${order.quantityChanged.from}枚 → ${order.quantityChanged.to}枚）`}>枚数変更</span>}</td><td>{session.completedQuantity} {orderUnit(order)}</td><td>{(ms / 3_600_000).toFixed(1)}</td><td>{session.people} 人</td><td>{session.assistanceSegments?.length ? `${(assistanceDuration(session) / 60000).toFixed(1)}分` : session.staffHelp ? '時間未記録' : 'なし'}</td><td><strong>{sheetsPerHour(session.completedQuantity, ms) ?? '—'} {orderUnit(order)}</strong></td><td><select aria-label={`${order?.customerName || '削除済みオーダー'}の確認状態`} className={`review-select ${session.reviewedAt ? 'reviewed' : 'unreviewed'}`} value={session.reviewedAt ? 'reviewed' : 'unreviewed'} onChange={(e) => { const reviewed = e.target.value === 'reviewed'; onSend({ type: 'session.review', sessionId: session.id, reviewed }, { notice: reviewed ? '制作実績を確認済みにしました' : '制作実績を未確認に戻しました' }); }}><option value="unreviewed">未確認</option><option value="reviewed">確認済</option></select></td><td><div className="row-actions"><button onClick={() => onModal({ type: 'recordDetail', sessionId: session.id })}>詳細</button><button onClick={() => onModal({ type: 'record', sessionId: session.id })}>修正</button><button className="delete-action" aria-label={`${order?.customerName || '削除済みオーダー'}の制作履歴を削除`} onClick={() => onModal({ type: 'deleteRecord', sessionId: session.id })}>削除</button></div></td></tr>;
     })}</tbody></table>{sessions.length === 0 && <Empty message="制作実績はまだありません。" />}</div></section></>;
 }
 
